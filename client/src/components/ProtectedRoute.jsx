@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { Navigate } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
 
-const ProtectedRoute = ({ children, adminOnly = false }) => {
+const ProtectedRoute = ({ children, adminOnly = false, testOnly = false }) => {
     const { user, loading } = useContext(AuthContext);
 
     if (loading) {
@@ -18,6 +18,15 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
 
     if (!user) {
         return <Navigate to="/login" replace />;
+    }
+
+    // Test Portal accounts only see the Test Portal, and only they can open it
+    if (user.role === 'test' && !testOnly) {
+        return <Navigate to="/test" replace />;
+    }
+
+    if (testOnly && user.role !== 'test') {
+        return <Navigate to="/" replace />;
     }
 
     if (adminOnly && user.role !== 'admin') {

@@ -32,10 +32,17 @@ const Navbar = () => {
             {/* 2. Navigation Links (Center) */}
             {user && (
                 <div className="flex items-center gap-2 bg-retro-white/50 p-1.5 rounded-xl border-2 border-retro-dark/10">
-                    <NavLink to="/" className={navLinkClass}>
-                        <i className="bi bi-people-fill"></i>
-                        <span>Faculty Details</span>
-                    </NavLink>
+                    {user.role === 'test' ? (
+                        <NavLink to="/test" className={navLinkClass}>
+                            <i className="bi bi-clipboard-check-fill"></i>
+                            <span>Test Allotment</span>
+                        </NavLink>
+                    ) : (
+                        <NavLink to="/" className={navLinkClass}>
+                            <i className="bi bi-people-fill"></i>
+                            <span>Faculty Details</span>
+                        </NavLink>
+                    )}
 
                     {user.role === 'admin' && (
                         <>

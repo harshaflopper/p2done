@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useContext } from 'react';
+import AuthContext from '../context/AuthContext';
 import Navbar from './Navbar';
 import AIChatOverlay from './AIChatOverlay';
 
 const Layout = ({ children }) => {
+    const { user } = useContext(AuthContext);
     // Generate star positions (Dark dots for retro feel)
     const [stars, setStars] = useState([]);
     const [shootingStar, setShootingStar] = useState(null);
@@ -101,7 +103,7 @@ const Layout = ({ children }) => {
                 </main>
             </div>
             
-            <AIChatOverlay />
+            {user?.role !== 'test' && <AIChatOverlay />}
         </div>
     );
 };

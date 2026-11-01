@@ -5,6 +5,7 @@ import FacultyManagement from './pages/FacultyManagement';
 import ExamAllotment from './pages/ExamAllotment';
 import RoomAllotment from './pages/RoomAllotment';
 import Settings from './pages/Settings';
+import TestAllotment from './pages/TestAllotment';
 
 import { AuthProvider } from './context/AuthContext';
 import Login from './pages/Login';
@@ -34,6 +35,13 @@ function App() {
             <ProtectedRoute adminOnly={true}>
               <Layout>
                 <RoomAllotment />
+              </Layout>
+            </ProtectedRoute>
+          } />
+          <Route path="/test" element={
+            <ProtectedRoute testOnly={true}>
+              <Layout>
+                <TestAllotment />
               </Layout>
             </ProtectedRoute>
           } />

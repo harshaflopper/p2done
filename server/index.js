@@ -16,8 +16,10 @@ app.use(cors());
 // Database Connection
 const connectDB = require('./config/db');
 const seedDatabase = require('./utils/autoSeed');
+const seedTestUser = require('./utils/seedTestUser');
 connectDB().then(async () => {
     seedDatabase();
+    seedTestUser();
     
     try {
         console.log('Database connected successfully.');
@@ -37,12 +39,14 @@ const allocationRoutes = require('./routes/allocationRoutes');
 const authRoutes = require('./routes/authRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const smsRoutes = require('./routes/smsRoutes');
+const testRoutes = require('./routes/testRoutes');
 
 app.use('/api/faculty', facultyRoutes);
 app.use('/api/allocations', allocationRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/sms', smsRoutes);
+app.use('/api/test', testRoutes);
 
 app.listen(PORT, () => {
     console.log(`Server running on port ${PORT} - VENDEL.CC SMS GATEWAY ACTIVE`);
