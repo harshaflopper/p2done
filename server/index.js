@@ -48,6 +48,11 @@ app.use('/api/chat', chatRoutes);
 app.use('/api/sms', smsRoutes);
 app.use('/api/test', testRoutes);
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT} - VENDEL.CC SMS GATEWAY ACTIVE`);
-});
+// On Vercel the platform serves the exported app; locally we listen on PORT
+if (!process.env.VERCEL) {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT} - VENDEL.CC SMS GATEWAY ACTIVE`);
+    });
+}
+
+module.exports = app;
