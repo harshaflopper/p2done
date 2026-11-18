@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
 
-const AddFacultyModal = ({ onClose, onSave, departments, faculty }) => {
+const DESIGNATIONS = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer'];
+
+// Used for both adding and editing: pass initialData to edit an existing faculty member
+const AddFacultyModal = ({ onClose, onSave, departments, faculty, initialData = null }) => {
+    const isEdit = !!initialData;
     const [formData, setFormData] = useState({
-        name: '',
-        initials: '',
-        designation: '',
-        department: '',
-        email: '',
-        phone: ''
+        name: initialData?.name || '',
+        initials: initialData?.initials || '',
+        designation: initialData?.designation || '',
+        department: initialData?.department || '',
+        email: initialData?.email || '',
+        phone: initialData?.phone || ''
     });
     const [error, setError] = useState('');
 
@@ -16,7 +20,7 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty }) => {
         setFormData({ ...formData, [name]: value });
 
         if (name === 'initials') {
-            const exists = faculty.some(f => f.initials.toLowerCase() === value.toLowerCase());
+            const exists = faculty.some(f => f._id !== initialData?._id && f.initials.toLowerCase() === value.toLowerCase());
             if (exists) {
                 setError('Initials must be unique.');
             } else {
@@ -37,7 +41,7 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty }) => {
 
                 {/* Header (Bold Blue Banner) */}
                 <div className="px-6 py-5 border-b-2 border-retro-dark bg-retro-blue flex justify-between items-center">
-                    <h3 className="text-xl font-black text-white uppercase tracking-tight">Add New Faculty</h3>
+                    <h3 className="text-xl font-black text-white uppercase tracking-tight">{isEdit ? 'Edit Faculty' : 'Add New Faculty'}</h3>
                     <button
                         onClick={onClose}
                         className="text-white/80 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/20"
@@ -95,10 +99,10 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty }) => {
                                         onChange={handleChange}
                                     >
                                         <option value="">Select...</option>
-                                        <option value="Professor">Professor</option>
-                                        <option value="Associate Professor">Associate Professor</option>
-                                        <option value="Assistant Professor">Assistant Professor</option>
-                                        <option value="Lecturer">Lecturer</option>
+                                        {DESIGNATIONS.map(d => <option key={d} value={d}>{d}</option>)}
+                                        {formData.designation && !DESIGNATIONS.includes(formData.designation) && (
+                                            <option value={formData.designation}>{formData.designation}</option>
+                                        )}
                                     </select>
                                     <i className="bi bi-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-retro-secondary pointer-events-none text-xs"></i>
                                 </div>
@@ -166,7 +170,7 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty }) => {
                             className="px-8 py-2.5 rounded-lg font-black text-white bg-retro-blue hover:bg-retro-blue/90 shadow-paper hover:translate-y-[-2px] active:translate-y-[0px] transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2"
                         >
                             <i className="bi bi-check-lg text-lg"></i>
-                            Save Faculty
+                            {isEdit ? 'Save Changes' : 'Save Faculty'}
                         </button>
                     </div>
                 </form>

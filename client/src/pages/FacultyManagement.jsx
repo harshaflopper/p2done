@@ -5,6 +5,7 @@ import AuthContext from '../context/AuthContext';
 import FacultyTable from '../components/FacultyTable';
 import AddFacultyModal from '../components/AddFacultyModal';
 import FacultyDutiesModal from '../components/FacultyDutiesModal';
+import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
 import { generateDepartmentReport } from '../utils/exportUtils';
 
 const FacultyManagement = () => {
@@ -17,6 +18,9 @@ const FacultyManagement = () => {
     const [showModal, setShowModal] = useState(false);
     const [selectedFacultyForDuties, setSelectedFacultyForDuties] = useState(null);
     const [departments, setDepartments] = useState([]);
+    const [editingFaculty, setEditingFaculty] = useState(null);
+    const [deptActionLoading, setDeptActionLoading] = useState(false);
+    const [isDeptDeleteOpen, setIsDeptDeleteOpen] = useState(false);
 
     useEffect(() => {
         fetchFaculty();
@@ -125,6 +129,50 @@ const FacultyManagement = () => {
         }
     };
 
+    const handleEditFaculty = async (updated) => {
+        try {
+            const res = await axios.put(`/api/faculty/${editingFaculty._id}`, updated);
+            setFaculty(faculty.map(f => f._id === res.data._id ? res.data : f));
+            setEditingFaculty(null);
+
+            if (!departments.includes(res.data.department)) {
+                setDepartments([...departments, res.data.department].sort());
+            }
+        } catch (err) {
+            console.error('Error updating faculty:', err);
+            alert('Failed to update faculty');
+        }
+    };
+
+    const handleDepartmentStatus = async (isActive) => {
+        setDeptActionLoading(true);
+        try {
+            await axios.patch('/api/faculty/department/status', { department: departmentFilter, isActive });
+            setFaculty(faculty.map(f => f.department === departmentFilter ? { ...f, isActive } : f));
+        } catch (err) {
+            console.error('Error updating department status:', err);
+            alert('Failed to update department status');
+        } finally {
+            setDeptActionLoading(false);
+        }
+    };
+
+    const handleDeleteDepartment = async (password) => {
+        setDeptActionLoading(true);
+        try {
+            await axios.delete('/api/faculty/department', { data: { department: departmentFilter, password } });
+            setFaculty(faculty.filter(f => f.department !== departmentFilter));
+            setDepartments(departments.filter(d => d !== departmentFilter));
+            setDepartmentFilter('');
+            setIsDeptDeleteOpen(false);
+        } catch (err) {
+            console.error('Error deleting department faculty:', err);
+            alert(err.response?.data?.msg || 'Failed to delete department faculty');
+        } finally {
+            setDeptActionLoading(false);
+        }
+    };
+
     const handleToggleStatus = async (id) => {
         try {
             const res = await axios.patch(`/api/faculty/${id}/toggle`);
@@ -179,6 +227,10 @@ const FacultyManagement = () => {
         const matchesDesig = matchesDesignation(f.designation, designationFilter);
         return matchesSearch && matchesDept && matchesDesig;
     });
+
+    const deptFaculty = departmentFilter ? faculty.filter(f => f.department === departmentFilter) : [];
+    const deptActiveCount = deptFaculty.filter(f => f.isActive).length;
+    const deptAllInactive = deptFaculty.length > 0 && deptActiveCount === 0;
 
     return (
         <div className="space-y-8 animate-fade-in-up pb-20">
@@ -340,12 +392,48 @@ const FacultyManagement = () => {
                     </div>
                 </div>
             ) : (
-                <FacultyTable
-                    faculty={filteredFaculty}
-                    onToggleStatus={handleToggleStatus}
-                    onDelete={handleDelete}
-                    onViewDuties={setSelectedFacultyForDuties}
-                />
+                <>
+                    {/* Department Actions (Admin) */}
+                    {user && user.role === 'admin' && departmentFilter && deptFaculty.length > 0 && (
+                        <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark px-6 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                            <div>
+                                <h4 className="font-black text-retro-dark text-sm uppercase tracking-tight">{departmentFilter}</h4>
+                                <p className="text-[10px] font-bold text-retro-secondary uppercase tracking-widest mt-1">
+                                    {deptActiveCount} of {deptFaculty.length} Active
+                                </p>
+                            </div>
+                            <div className="flex gap-3">
+                                <button
+                                    onClick={() => handleDepartmentStatus(deptAllInactive)}
+                                    disabled={deptActionLoading}
+                                    className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark shadow-sm transition-all active:translate-y-[1px] disabled:opacity-50 ${deptAllInactive
+                                        ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                        : 'bg-white text-retro-dark hover:bg-slate-100'
+                                        }`}
+                                >
+                                    <i className={`bi ${deptAllInactive ? 'bi-toggle-on' : 'bi-toggle-off'} text-base`}></i>
+                                    {deptAllInactive ? 'Mark All Active' : 'Mark All Inactive'}
+                                </button>
+                                <button
+                                    onClick={() => setIsDeptDeleteOpen(true)}
+                                    disabled={deptActionLoading}
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark bg-white text-retro-red hover:bg-retro-red hover:text-white shadow-sm transition-all active:translate-y-[1px] disabled:opacity-50"
+                                >
+                                    <i className="bi bi-trash-fill text-base"></i>
+                                    Delete Department
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    <FacultyTable
+                        faculty={filteredFaculty}
+                        onToggleStatus={handleToggleStatus}
+                        onDelete={handleDelete}
+                        onEdit={setEditingFaculty}
+                        onViewDuties={setSelectedFacultyForDuties}
+                    />
+                </>
             )}
 
             {showModal && (
@@ -356,6 +444,28 @@ const FacultyManagement = () => {
                     faculty={faculty}
                 />
             )}
+
+            {editingFaculty && (
+                <AddFacultyModal
+                    onClose={() => setEditingFaculty(null)}
+                    onSave={handleEditFaculty}
+                    departments={departments}
+                    faculty={faculty}
+                    initialData={editingFaculty}
+                />
+            )}
+
+            <PasswordConfirmationModal
+                isOpen={isDeptDeleteOpen}
+                onClose={() => setIsDeptDeleteOpen(false)}
+                onConfirm={handleDeleteDepartment}
+                loading={deptActionLoading}
+                title="Delete Department"
+                message={`This permanently deletes all ${deptFaculty.length} faculty in ${departmentFilter}. This cannot be undone. Enter your admin password to confirm.`}
+                confirmText="Delete All"
+                confirmColor="bg-retro-red"
+                icon="bi-trash3-fill"
+            />
 
             {selectedFacultyForDuties && (
                 <FacultyDutiesModal

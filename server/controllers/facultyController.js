@@ -1,5 +1,6 @@
 const Faculty = require('../models/Faculty');
 const Department = require('../models/Department');
+const User = require('../models/User');
 
 // @desc    Get all faculty
 // @route   GET /api/faculty
@@ -52,13 +53,14 @@ exports.updateFaculty = async (req, res) => {
     const { name, initials, designation, department, email, phone, isActive } = req.body;
 
     // Build faculty object
+    // Required fields only change when a value is given; email and phone can be cleared
     const facultyFields = {};
     if (name) facultyFields.name = name;
     if (initials) facultyFields.initials = initials;
     if (designation) facultyFields.designation = designation;
     if (department) facultyFields.department = department;
-    if (email) facultyFields.email = email;
-    if (phone) facultyFields.phone = phone;
+    if (email !== undefined) facultyFields.email = email;
+    if (phone !== undefined) facultyFields.phone = phone;
     if (isActive !== undefined) facultyFields.isActive = isActive;
 
     try {
@@ -109,6 +111,47 @@ exports.toggleStatus = async (req, res) => {
         await faculty.save();
 
         res.json(faculty);
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).send('Server Error');
+    }
+};
+
+// @desc    Set every faculty member of a department active or inactive
+// @route   PATCH /api/faculty/department/status
+// @access  Private/Admin
+exports.setDepartmentStatus = async (req, res) => {
+    try {
+        const { department, isActive } = req.body;
+        if (!department || typeof isActive !== 'boolean') {
+            return res.status(400).json({ msg: 'Department and isActive are required' });
+        }
+
+        const result = await Faculty.updateMany({ department }, { $set: { isActive } });
+        res.json({ msg: `Updated ${result.modifiedCount} faculty`, modified: result.modifiedCount });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).send('Server Error');
+    }
+};
+
+// @desc    Delete every faculty member of a department (password required)
+// @route   DELETE /api/faculty/department
+// @access  Private/Admin
+exports.deleteDepartmentFaculty = async (req, res) => {
+    try {
+        const { department, password } = req.body;
+        if (!department) return res.status(400).json({ msg: 'Department is required' });
+        if (!password) return res.status(400).json({ msg: 'Password is required to confirm deletion' });
+
+        // Middleware strips password, so re-fetch user
+        const user = await User.findById(req.user._id);
+        if (!user || !(await user.matchPassword(password))) {
+            return res.status(401).json({ msg: 'Invalid Password. Deletion failed.' });
+        }
+
+        const result = await Faculty.deleteMany({ department });
+        res.json({ msg: `Deleted ${result.deletedCount} faculty`, deleted: result.deletedCount });
     } catch (err) {
         console.error(err.message);
         res.status(500).send('Server Error');

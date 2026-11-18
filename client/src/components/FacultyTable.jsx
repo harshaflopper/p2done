@@ -15,7 +15,7 @@ const getDesignationRank = (designation) => {
     return 4; // Others / Lecturers
 };
 
-const FacultyTable = ({ faculty, onToggleStatus, onDelete, onViewDuties }) => {
+const FacultyTable = ({ faculty, onToggleStatus, onDelete, onViewDuties, onEdit }) => {
     const { user } = useContext(AuthContext);
 
     if (faculty.length === 0) {
@@ -143,13 +143,22 @@ const FacultyTable = ({ faculty, onToggleStatus, onDelete, onViewDuties }) => {
 
                                     {/* Actions */}
                                     <td className="px-8 py-4 pr-10 text-right">
-                                        <div className="flex items-center justify-end gap-3 opacity-60 group-hover:opacity-100 transition-opacity">
+                                        <div className="flex items-center justify-end gap-3">
                                             <button
                                                 onClick={() => onViewDuties(fac)}
                                                 className="px-3 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 text-[10px] font-black uppercase tracking-wider transition-all hover:scale-105"
                                             >
                                                 DUTIES
                                             </button>
+
+                                            {user && user.role === 'admin' && (
+                                                <button
+                                                    onClick={() => onEdit(fac)}
+                                                    className="px-3 py-1.5 rounded-md bg-retro-blue/10 hover:bg-retro-blue/20 text-retro-dark border border-retro-blue/40 text-[10px] font-black uppercase tracking-wider transition-all hover:scale-105"
+                                                >
+                                                    EDIT
+                                                </button>
+                                            )}
 
                                             {user && user.role === 'admin' && (
                                                 <button
