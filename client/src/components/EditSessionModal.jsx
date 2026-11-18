@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import SearchSelect from './SearchSelect';
 import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey } from '../utils/sessionEditChecks';
@@ -15,6 +15,13 @@ const AVAILABLE_ROOMS = [
     'Reliever', 'Extra', 'Unassigned'
 ];
 
+const NON_ROOMS = ['Reliever', 'Extra', 'Unassigned'];
+const listKeyOf = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
+const sessionLabel = (s) => (s === 'morning' ? 'AM' : 'PM');
+const formatDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+// Two duty slots hold the same thing when the person and the room match
+const sameSlot = (a, b) => !!a && !!b && personKey(a) === personKey(b) && (a.room || '') === (b.room || '');
+
 const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave }) => {
     const [localData, setLocalData] = useState(null);
     const [selectedPerson, setSelectedPerson] = useState(null); // { person, role, date, session, index }
@@ -27,6 +34,10 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
     const [allFaculty, setAllFaculty] = useState([]);
     const [isSaving, setIsSaving] = useState(false);
     const [toast, setToast] = useState(null);
+    // Unsaved edits: [{ id, text, edits: [{ date, session, listKey, index, before, after }] }]
+    const [changes, setChanges] = useState([]);
+    const [confirmDiscard, setConfirmDiscard] = useState(false);
+    const drawerRef = useRef(null);
 
     // Faculty directory, used to offer free faculty for Replace
     useEffect(() => {
@@ -45,8 +56,15 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
             setTargetPerson(null);
             setIsSwapMode(false);
             setToast(null);
+            setChanges([]);
+            setConfirmDiscard(false);
         }
     }, [sessionData, date, session, isOpen]);
+
+    // Bring the Reassign panel into view when it opens for a row further down
+    useEffect(() => {
+        if (isSwapMode) drawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [isSwapMode, selectedPerson]);
 
     if (!isOpen || !localData || !localData[date] || !localData[date][session]) {
         return null;
@@ -54,6 +72,43 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
 
     const currentSessionData = localData[date][session];
     const availableDates = Object.keys(localData).sort();
+
+    // Applies a change and records which slots it touched, so it can be listed and undone
+    const recordChange = (newData, text, slots) => {
+        const edits = slots.map(slot => ({
+            ...slot,
+            before: localData[slot.date][slot.session][slot.listKey][slot.index],
+            after: newData[slot.date][slot.session][slot.listKey][slot.index]
+        }));
+        setLocalData(newData);
+        setChanges(prev => [...prev, { id: Date.now() + Math.random(), text, edits }]);
+        setToast(null);
+    };
+
+    // A change can be undone while its slots still hold what it put there
+    const canUndo = (change) => change.edits.every(e => sameSlot(localData[e.date][e.session][e.listKey][e.index], e.after));
+
+    const undoChange = (change) => {
+        if (!canUndo(change)) return;
+        const updated = JSON.parse(JSON.stringify(localData));
+        change.edits.forEach(e => {
+            updated[e.date][e.session][e.listKey][e.index] = e.before;
+        });
+        setLocalData(updated);
+        setChanges(prev => prev.filter(c => c.id !== change.id));
+    };
+
+    // Closing with unsaved edits asks first instead of silently dropping them
+    const requestClose = () => {
+        if (changes.length > 0) setConfirmDiscard(true);
+        else onClose();
+    };
+
+    // Rows that differ from what was loaded are highlighted
+    const isChangedRow = (listKey, index) => {
+        const original = sessionData?.[date]?.[session]?.[listKey]?.[index];
+        return !sameSlot(original, currentSessionData[listKey][index]);
+    };
 
     // Start Swap Flow for a source person
     const handleStartSwap = (person, role, index) => {
@@ -91,7 +146,11 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
     // Execute Swap in local state (each slot keeps its room and serial number)
     const handleConfirmSwap = () => {
         if (!selectedPerson || !targetPerson) return;
-        setLocalData(applySwap(localData, selectedPerson, targetPerson));
+        recordChange(
+            applySwap(localData, selectedPerson, targetPerson),
+            `${selectedPerson.person.name} (${formatDate(selectedPerson.date)} ${sessionLabel(selectedPerson.session)}) swapped with ${targetPerson.person.name} (${formatDate(targetPerson.date)} ${sessionLabel(targetPerson.session)})`,
+            [selectedPerson, targetPerson].map(p => ({ date: p.date, session: p.session, listKey: listKeyOf(p.role), index: p.index }))
+        );
         setIsSwapMode(false);
         setSelectedPerson(null);
         setTargetPerson(null);
@@ -106,7 +165,11 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
     // Put the chosen free faculty member into the selected slot
     const handleConfirmReplace = () => {
         if (!selectedPerson || !replaceCandidate) return;
-        setLocalData(applyReplace(localData, selectedPerson, replaceCandidate.faculty));
+        recordChange(
+            applyReplace(localData, selectedPerson, replaceCandidate.faculty),
+            `${selectedPerson.person.name} replaced by ${replaceCandidate.faculty.name} (${formatDate(selectedPerson.date)} ${sessionLabel(selectedPerson.session)})`,
+            [{ date: selectedPerson.date, session: selectedPerson.session, listKey: listKeyOf(selectedPerson.role), index: selectedPerson.index }]
+        );
         setIsSwapMode(false);
         setSelectedPerson(null);
         setReplaceFacultyId('');
@@ -206,20 +269,62 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
         });
     }
 
+    // Session summary
+    const invigilators = currentSessionData.invigilators || [];
+    const roomOf = (inv) => (inv.room ? inv.room.trim() : '');
+    const summary = {
+        deputies: (currentSessionData.deputies || []).length,
+        rooms: invigilators.filter(inv => roomOf(inv) && !NON_ROOMS.includes(roomOf(inv))).length,
+        relievers: invigilators.filter(inv => roomOf(inv) === 'Reliever').length,
+        extra: invigilators.filter(inv => roomOf(inv) === 'Extra').length,
+        unassigned: invigilators.filter(inv => !roomOf(inv) || roomOf(inv) === 'Unassigned').length,
+        duplicates: Object.values(invigilatorRoomCounts).filter(n => n > 1).length
+    };
+
+    // People who also work the other session today get a tag in the tables
+    const otherSession = session === 'morning' ? 'afternoon' : 'morning';
+    const otherSessionKeys = new Set([
+        ...(localData[date]?.[otherSession]?.deputies || []),
+        ...(localData[date]?.[otherSession]?.invigilators || [])
+    ].map(personKey));
+
+    const rowClass = (listKey, index) => {
+        if (isSwapMode && selectedPerson && selectedPerson.index === index && listKeyOf(selectedPerson.role) === listKey) {
+            return 'bg-retro-blue/10 ring-2 ring-inset ring-retro-blue';
+        }
+        if (isChangedRow(listKey, index)) return 'bg-amber-50 hover:bg-amber-100/60';
+        return 'hover:bg-retro-cream/20';
+    };
+
+    const DutiesCell = ({ person }) => (
+        <td className="px-4 py-3">
+            <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-md bg-retro-cream border border-retro-dark/20 text-[10px] font-black text-retro-dark">
+                    {dutyCounts[personKey(person)] || 0}
+                </span>
+                {otherSessionKeys.has(personKey(person)) && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-black text-amber-800 uppercase">
+                        has {sessionLabel(otherSession)}
+                    </span>
+                )}
+            </div>
+        </td>
+    );
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-retro-dark/80 backdrop-blur-sm transition-opacity animate-in fade-in duration-200">
-            <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="relative bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]">
                 
                 {/* Modal Header */}
                 <div className="px-8 py-5 border-b-2 border-retro-dark bg-retro-blue text-white flex justify-between items-center">
                     <div>
                         <h3 className="text-xl font-black uppercase tracking-tight">Edit Session Allotment</h3>
                         <p className="text-xs font-bold text-white/80 uppercase tracking-widest mt-0.5">
-                            {date} &bull; <span className="underline">{session.toUpperCase()}</span> Session
+                            {formatDate(date)} &bull; <span className="underline">{session === 'morning' ? 'Morning' : 'Afternoon'}</span> Session
                         </p>
                     </div>
                     <button
-                        onClick={onClose}
+                        onClick={requestClose}
                         className="text-white/80 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/20"
                     >
                         <i className="bi bi-x-lg text-lg"></i>
@@ -249,9 +354,56 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                         </div>
                     )}
 
+                    {/* Session summary */}
+                    <div className="flex flex-wrap gap-2">
+                        {[
+                            { label: 'Deputies', value: summary.deputies, tone: 'border-purple-300 bg-purple-50 text-purple-800' },
+                            { label: 'Rooms', value: summary.rooms, tone: 'border-retro-blue/40 bg-retro-blue/10 text-retro-dark' },
+                            { label: 'Relievers', value: summary.relievers, tone: 'border-retro-dark/20 bg-white text-retro-dark' },
+                            { label: 'Extra', value: summary.extra, tone: 'border-retro-dark/20 bg-white text-retro-dark' },
+                            { label: 'No Room', value: summary.unassigned, tone: summary.unassigned > 0 ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-retro-dark/20 bg-white text-retro-dark' },
+                            { label: 'Duplicate Rooms', value: summary.duplicates, tone: summary.duplicates > 0 ? 'border-red-400 bg-red-50 text-red-700' : 'border-emerald-300 bg-emerald-50 text-emerald-800' }
+                        ].map(item => (
+                            <div key={item.label} className={`px-3 py-1.5 rounded-lg border-2 flex items-center gap-2 ${item.tone}`}>
+                                <span className="text-sm font-black">{item.value}</span>
+                                <span className="text-[10px] font-black uppercase tracking-wider">{item.label}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Unsaved changes with undo */}
+                    {changes.length > 0 && (
+                        <div className="border-2 border-amber-400 bg-amber-50 rounded-xl p-4 space-y-2">
+                            <div className="flex items-center gap-2 text-amber-900">
+                                <i className="bi bi-pencil-square"></i>
+                                <h5 className="font-black text-xs uppercase tracking-wider">
+                                    {changes.length} unsaved change{changes.length === 1 ? '' : 's'}
+                                </h5>
+                            </div>
+                            <ul className="space-y-1.5">
+                                {changes.map(change => {
+                                    const undoable = canUndo(change);
+                                    return (
+                                        <li key={change.id} className="flex items-center justify-between gap-3 bg-white rounded-lg border border-amber-200 px-3 py-2">
+                                            <span className="text-xs font-bold text-retro-dark">{change.text}</span>
+                                            <button
+                                                onClick={() => undoChange(change)}
+                                                disabled={!undoable}
+                                                title={undoable ? 'Undo this change' : 'This slot was changed again later; undo the later change first'}
+                                                className="shrink-0 px-2.5 py-1 rounded-md border-2 border-retro-dark/20 text-[10px] font-black uppercase tracking-wider text-retro-dark hover:border-retro-dark hover:bg-retro-cream/40 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                                            >
+                                                <i className="bi bi-arrow-counterclockwise"></i> Undo
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    )}
+
                     {/* Swap Interface Drawer if Swap Mode is active */}
                     {isSwapMode && selectedPerson && (
-                        <div className="bg-retro-cream/40 border-2 border-retro-dark rounded-xl p-5 shadow-sm space-y-4 animate-in slide-in-from-top-2 duration-300">
+                        <div ref={drawerRef} className="scroll-mt-4 bg-retro-cream/40 border-2 border-retro-dark rounded-xl p-5 shadow-sm space-y-4 animate-in slide-in-from-top-2 duration-300">
                             <div className="flex justify-between items-center border-b-2 border-retro-dark/10 pb-3">
                                 <div className="flex items-center gap-2">
                                     <i className="bi bi-arrow-left-right text-retro-blue text-lg"></i>
@@ -323,7 +475,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
 
                                 <div>
                                     <label className="block text-[10px] font-black text-retro-dark uppercase tracking-wider mb-1">
-                                        Select {selectedPerson.role === 'Deputy' ? 'Superintendent (Professor)' : 'Invigilator (Lecturer)'} to Swap
+                                        Select {selectedPerson.role === 'Deputy' ? 'Deputy Superintendent' : 'Invigilator'} to Swap
                                     </label>
                                     <SearchSelect
                                         options={getTargetCandidates().map(c => ({
@@ -426,7 +578,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                         <div className="flex justify-between items-center mb-3">
                             <h4 className="font-black text-retro-dark text-sm uppercase tracking-wide flex items-center gap-2">
                                 <span className="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
-                                Deputy Superintendents (Professors)
+                                Deputy Superintendents
                             </h4>
                             <span className="text-xs font-bold text-retro-secondary">
                                 {currentSessionData.deputies ? currentSessionData.deputies.length : 0} Allocated
@@ -440,7 +592,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                         <th className="px-4 py-3">Name</th>
                                         <th className="px-4 py-3">Initials</th>
                                         <th className="px-4 py-3">Department</th>
-                                        <th className="px-4 py-3">Role / Duty</th>
+                                        <th className="px-4 py-3">Duties</th>
                                         <th className="px-4 py-3 text-right">Action</th>
                                     </tr>
                                 </thead>
@@ -453,17 +605,12 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                         </tr>
                                     ) : (
                                         currentSessionData.deputies.map((dep, idx) => (
-                                            <tr key={idx} className="hover:bg-retro-cream/20 transition-colors">
+                                            <tr key={idx} className={`transition-colors ${rowClass('deputies', idx)}`}>
                                                 <td className="px-4 py-3 text-xs font-bold text-retro-dark">{idx + 1}</td>
                                                 <td className="px-4 py-3 text-xs font-bold text-retro-dark">{dep.name}</td>
                                                 <td className="px-4 py-3 text-xs font-mono font-bold text-retro-secondary">{dep.initials || '-'}</td>
                                                 <td className="px-4 py-3 text-xs font-bold text-retro-secondary">{dep.department || dep.dept || '-'}</td>
-                                                <td className="px-4 py-3">
-                                                    <span className="px-2.5 py-1 bg-purple-50 text-purple-700 rounded border border-purple-200 text-xs font-bold font-mono inline-flex items-center gap-1.5">
-                                                        <i className="bi bi-person-badge-fill text-purple-500"></i>
-                                                        Deputy Supt.
-                                                    </span>
-                                                </td>
+                                                <DutiesCell person={dep} />
                                                 <td className="px-4 py-3 text-right">
                                                     <button
                                                         onClick={() => handleStartSwap(dep, 'Deputy', idx)}
@@ -485,7 +632,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                         <div className="flex justify-between items-center mb-3">
                             <h4 className="font-black text-retro-dark text-sm uppercase tracking-wide flex items-center gap-2">
                                 <span className="w-2.5 h-2.5 rounded-full bg-retro-blue"></span>
-                                Invigilators (Lecturers)
+                                Invigilators
                             </h4>
                             <span className="text-xs font-bold text-retro-secondary">
                                 {currentSessionData.invigilators ? currentSessionData.invigilators.length : 0} Allocated
@@ -499,6 +646,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                         <th className="px-4 py-3">Name</th>
                                         <th className="px-4 py-3">Initials</th>
                                         <th className="px-4 py-3">Department</th>
+                                        <th className="px-4 py-3">Duties</th>
                                         <th className="px-4 py-3">Room / Duty</th>
                                         <th className="px-4 py-3 text-right">Action</th>
                                     </tr>
@@ -506,7 +654,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                 <tbody className="divide-y divide-retro-dark/10">
                                     {(!currentSessionData.invigilators || currentSessionData.invigilators.length === 0) ? (
                                         <tr>
-                                            <td colSpan="6" className="px-4 py-4 text-center text-xs font-bold text-retro-secondary">
+                                            <td colSpan="7" className="px-4 py-4 text-center text-xs font-bold text-retro-secondary">
                                                 No Invigilators assigned for this session.
                                             </td>
                                         </tr>
@@ -516,11 +664,12 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                             const isDup = roomVal && roomVal !== 'Reliever' && roomVal !== 'Extra' && roomVal !== 'Unassigned' && invigilatorRoomCounts[roomVal] > 1;
                                             
                                             return (
-                                                <tr key={idx} className={`transition-colors ${isDup ? 'bg-red-50/70 hover:bg-red-100/50' : 'hover:bg-retro-cream/20'}`}>
+                                                <tr key={idx} className={`transition-colors ${isDup ? 'bg-red-50/70 hover:bg-red-100/50' : rowClass('invigilators', idx)}`}>
                                                     <td className="px-4 py-3 text-xs font-bold text-retro-dark">{inv.slNo || idx + 1}</td>
                                                     <td className="px-4 py-3 text-xs font-bold text-retro-dark">{inv.name}</td>
                                                     <td className="px-4 py-3 text-xs font-mono font-bold text-retro-secondary">{inv.initials || '-'}</td>
                                                     <td className="px-4 py-3 text-xs font-bold text-retro-secondary">{inv.dept || inv.department || '-'}</td>
+                                                    <DutiesCell person={inv} />
                                                     <td className="px-4 py-3">
                                                         <SearchSelect
                                                             options={[...AVAILABLE_ROOMS, ...(inv.room && !AVAILABLE_ROOMS.includes(inv.room) ? [inv.room] : [])].map(r => ({
@@ -530,10 +679,14 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                                             }))}
                                                             value={inv.room || ''}
                                                             onChange={(room) => {
+                                                                if (room === (inv.room || '')) return;
                                                                 const updated = JSON.parse(JSON.stringify(localData));
                                                                 updated[date][session].invigilators[idx].room = room;
-                                                                setLocalData(updated);
-                                                                setToast(null);
+                                                                recordChange(
+                                                                    updated,
+                                                                    `Room for ${inv.name}: ${inv.room || 'none'} to ${room}`,
+                                                                    [{ date, session, listKey: 'invigilators', index: idx }]
+                                                                );
                                                             }}
                                                             placeholder="-- Choose Room --"
                                                             searchPlaceholder="Search room..."
@@ -569,9 +722,12 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                 </div>
 
                 {/* Modal Footer */}
-                <div className="px-8 py-4 bg-retro-cream/40 border-t-2 border-retro-dark flex justify-end gap-4">
+                <div className="px-8 py-4 bg-retro-cream/40 border-t-2 border-retro-dark flex items-center justify-end gap-4">
+                    <span className="mr-auto text-[10px] font-black uppercase tracking-widest text-retro-secondary">
+                        {changes.length === 0 ? 'No unsaved changes' : `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}`}
+                    </span>
                     <button
-                        onClick={onClose}
+                        onClick={requestClose}
                         disabled={isSaving}
                         className="px-6 py-2.5 rounded-lg font-bold text-retro-secondary hover:text-retro-dark hover:bg-retro-dark/5 transition uppercase tracking-wider text-xs"
                     >
@@ -579,7 +735,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                     </button>
                     <button
                         onClick={handleSave}
-                        disabled={isSaving}
+                        disabled={isSaving || changes.length === 0}
                         className="px-8 py-2.5 rounded-lg font-black text-white bg-emerald-600 hover:bg-emerald-500 shadow-paper hover:translate-y-[-2px] active:translate-y-[0px] transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2 disabled:opacity-50"
                     >
                         {isSaving ? (
@@ -596,6 +752,37 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                     </button>
                 </div>
 
+                {/* Discard confirmation */}
+                {confirmDiscard && (
+                    <div className="absolute inset-0 z-10 flex items-center justify-center p-6 bg-retro-dark/50 backdrop-blur-sm">
+                        <div className="bg-retro-white w-full max-w-sm rounded-xl border-4 border-retro-dark shadow-paper p-6 text-center">
+                            <div className="w-14 h-14 rounded-full mx-auto mb-3 flex items-center justify-center border-2 border-retro-dark bg-amber-100 text-amber-700">
+                                <i className="bi bi-exclamation-triangle-fill text-2xl"></i>
+                            </div>
+                            <h4 className="text-lg font-black uppercase tracking-tight text-retro-dark">Discard Changes?</h4>
+                            <p className="text-xs font-bold text-retro-secondary mt-1 mb-5">
+                                You have {changes.length} unsaved change{changes.length === 1 ? '' : 's'}. Closing now will lose {changes.length === 1 ? 'it' : 'them'}.
+                            </p>
+                            <div className="flex gap-3">
+                                <button
+                                    onClick={() => setConfirmDiscard(false)}
+                                    className="flex-1 px-4 py-2.5 rounded-lg border-2 border-retro-dark bg-white font-black text-xs uppercase tracking-wider text-retro-dark hover:bg-retro-cream/40"
+                                >
+                                    Keep Editing
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setConfirmDiscard(false);
+                                        onClose();
+                                    }}
+                                    className="flex-1 px-4 py-2.5 rounded-lg border-2 border-retro-dark bg-retro-red text-white font-black text-xs uppercase tracking-wider hover:bg-red-600"
+                                >
+                                    Discard
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

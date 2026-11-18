@@ -83,9 +83,27 @@ export const findClashes = (data, people, dates) => {
             if (working.length === 2) {
                 issues.push({ level: 'warn', text: `${person.name} would have both AM and PM duty on ${date}.` });
             }
+            // Same rule the main allotment follows: avoid duty on back-to-back calendar days
+            if (working.length > 0) {
+                [shiftDate(date, -1), shiftDate(date, 1)].forEach(otherDate => {
+                    const worksOtherDay = SESSIONS.some(session => peopleIn(data, otherDate, session).some(p => personKey(p) === key));
+                    if (worksOtherDay) {
+                        const pair = [date, otherDate].sort();
+                        issues.push({ level: 'warn', text: `${person.name} would be on duty on consecutive days (${pair[0]} and ${pair[1]}).` });
+                    }
+                });
+            }
         });
     });
-    return issues;
+    // The same consecutive-day pair can be found from both of its dates
+    return issues.filter((issue, index) => issues.findIndex(other => other.text === issue.text) === index);
+};
+
+// 'YYYY-MM-DD' moved by a number of calendar days
+const shiftDate = (dateStr, days) => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().split('T')[0];
 };
 
 // Faculty from the directory who can take a slot: active, right role, and not already in that session.
