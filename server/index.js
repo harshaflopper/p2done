@@ -28,6 +28,10 @@ app.get('/', (req, res) => {
 // cluster always sees activity and is never paused for inactivity
 app.get('/api/health', async (req, res) => {
     try {
+        // On a Vercel cold start the connection may still be opening
+        if (mongoose.connection.readyState !== 1) {
+            await mongoose.connection.asPromise();
+        }
         await mongoose.connection.db.collection('heartbeats').updateOne(
             { _id: 'keepalive' },
             { $set: { lastPing: new Date() } },
