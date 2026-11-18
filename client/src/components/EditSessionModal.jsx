@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import axios from 'axios';
 import SearchSelect from './SearchSelect';
+import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey } from '../utils/sessionEditChecks';
 
 const AVAILABLE_ROOMS = [
     'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
@@ -20,8 +22,19 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
     const [targetSession, setTargetSession] = useState('morning');
     const [targetPerson, setTargetPerson] = useState(null); // { person, role, date, session, index }
     const [isSwapMode, setIsSwapMode] = useState(false);
+    const [editMode, setEditMode] = useState('swap'); // 'swap' with someone on duty, or 'replace' with a free faculty member
+    const [replaceFacultyId, setReplaceFacultyId] = useState('');
+    const [allFaculty, setAllFaculty] = useState([]);
     const [isSaving, setIsSaving] = useState(false);
     const [toast, setToast] = useState(null);
+
+    // Faculty directory, used to offer free faculty for Replace
+    useEffect(() => {
+        if (!isOpen) return;
+        axios.get('/api/faculty')
+            .then(res => setAllFaculty(res.data))
+            .catch(err => console.error('Error loading faculty for replace:', err));
+    }, [isOpen]);
 
     useEffect(() => {
         if (sessionData && date && session) {
@@ -48,6 +61,8 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
         setTargetDate(date);
         setTargetSession(session);
         setTargetPerson(null);
+        setEditMode('swap');
+        setReplaceFacultyId('');
         setIsSwapMode(true);
     };
 
@@ -73,42 +88,53 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
         return candidates;
     };
 
-    // Execute Swap in local state
+    // Execute Swap in local state (each slot keeps its room and serial number)
     const handleConfirmSwap = () => {
         if (!selectedPerson || !targetPerson) return;
-
-        const updatedData = JSON.parse(JSON.stringify(localData));
-
-        const srcKey = selectedPerson.role === 'Deputy' ? 'deputies' : 'invigilators';
-        const tgtKey = targetPerson.role === 'Deputy' ? 'deputies' : 'invigilators';
-
-        const srcList = updatedData[selectedPerson.date][selectedPerson.session][srcKey];
-        const tgtList = updatedData[targetPerson.date][targetPerson.session][tgtKey];
-
-        const srcPersonObj = srcList[selectedPerson.index];
-        const tgtPersonObj = tgtList[targetPerson.index];
-
-        // Preserve room and slNo at each location, swap faculty identity details
-        const newSrcPerson = {
-            ...tgtPersonObj,
-            room: srcPersonObj.room || '',
-            slNo: srcPersonObj.slNo || selectedPerson.index + 1
-        };
-
-        const newTgtPerson = {
-            ...srcPersonObj,
-            room: tgtPersonObj.room || '',
-            slNo: tgtPersonObj.slNo || targetPerson.index + 1
-        };
-
-        srcList[selectedPerson.index] = newSrcPerson;
-        tgtList[targetPerson.index] = newTgtPerson;
-
-        setLocalData(updatedData);
+        setLocalData(applySwap(localData, selectedPerson, targetPerson));
         setIsSwapMode(false);
         setSelectedPerson(null);
         setTargetPerson(null);
     };
+
+    // Free faculty who can take the selected slot, and the chosen replacement
+    const freeCandidates = isSwapMode && selectedPerson && editMode === 'replace'
+        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role)
+        : [];
+    const replaceCandidate = freeCandidates.find(c => c.faculty._id === replaceFacultyId) || null;
+
+    // Put the chosen free faculty member into the selected slot
+    const handleConfirmReplace = () => {
+        if (!selectedPerson || !replaceCandidate) return;
+        setLocalData(applyReplace(localData, selectedPerson, replaceCandidate.faculty));
+        setIsSwapMode(false);
+        setSelectedPerson(null);
+        setReplaceFacultyId('');
+    };
+
+    // Clash checks on the pending swap / replace: only issues the change itself would create
+    const newIssues = (after, people, dates) => {
+        const before = findClashes(localData, people, dates).map(i => i.text);
+        return findClashes(after, people, dates).filter(i => !before.includes(i.text));
+    };
+    const swapIssues = selectedPerson && targetPerson
+        ? newIssues(applySwap(localData, selectedPerson, targetPerson), [selectedPerson.person, targetPerson.person], [selectedPerson.date, targetPerson.date])
+        : [];
+    const replaceIssues = selectedPerson && replaceCandidate
+        ? newIssues(applyReplace(localData, selectedPerson, replaceCandidate.faculty), [replaceCandidate.faculty], [selectedPerson.date])
+        : [];
+    const dutyCounts = countDuties(localData);
+
+    const IssueList = ({ issues }) => issues.length === 0 ? null : (
+        <ul className="space-y-1">
+            {issues.map(issue => (
+                <li key={issue.text} className={`text-xs font-bold flex items-start gap-2 ${issue.level === 'error' ? 'text-red-700' : 'text-amber-700'}`}>
+                    <i className={`bi ${issue.level === 'error' ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill'} mt-0.5`}></i>
+                    <span>{issue.level === 'error' ? 'Not allowed: ' : 'Check: '}{issue.text}</span>
+                </li>
+            ))}
+        </ul>
+    );
 
     // Check for duplicate rooms among invigilators in any session
     const checkDuplicateRooms = (data) => {
@@ -230,17 +256,39 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                 <div className="flex items-center gap-2">
                                     <i className="bi bi-arrow-left-right text-retro-blue text-lg"></i>
                                     <h4 className="font-black text-retro-dark uppercase text-sm">
-                                        Reassign / Swap Duty for <span className="text-retro-blue">{selectedPerson.person.name}</span> ({selectedPerson.role})
+                                        Reassign Duty for <span className="text-retro-blue">{selectedPerson.person.name}</span> ({selectedPerson.role})
                                     </h4>
                                 </div>
-                                <button
-                                    onClick={() => setIsSwapMode(false)}
-                                    className="text-xs font-bold text-retro-secondary hover:text-retro-red uppercase"
-                                >
-                                    Cancel Swap
-                                </button>
+                                <div className="flex items-center gap-4">
+                                    <div className="flex bg-white rounded-lg border-2 border-retro-dark overflow-hidden">
+                                        {[
+                                            { key: 'swap', label: 'Swap with on-duty', icon: 'bi-arrow-left-right' },
+                                            { key: 'replace', label: 'Replace with free faculty', icon: 'bi-person-plus-fill' }
+                                        ].map(mode => (
+                                            <button
+                                                key={mode.key}
+                                                onClick={() => {
+                                                    setEditMode(mode.key);
+                                                    setTargetPerson(null);
+                                                    setReplaceFacultyId('');
+                                                }}
+                                                className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-colors ${editMode === mode.key ? 'bg-retro-blue text-white' : 'text-retro-dark hover:bg-retro-cream/40'}`}
+                                            >
+                                                <i className={`bi ${mode.icon}`}></i>
+                                                {mode.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <button
+                                        onClick={() => setIsSwapMode(false)}
+                                        className="text-xs font-bold text-retro-secondary hover:text-retro-red uppercase"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
                             </div>
 
+                            {editMode === 'swap' ? (<>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
                                 <div>
                                     <label className="block text-[10px] font-black text-retro-dark uppercase tracking-wider mb-1">Target Date</label>
@@ -281,7 +329,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                         options={getTargetCandidates().map(c => ({
                                             value: c.index,
                                             label: `${c.person.name} (${c.person.initials || 'N/A'})`,
-                                            detail: c.person.room || 'Unassigned',
+                                            detail: `${c.person.room || 'Unassigned'} · ${dutyCounts[personKey(c.person)] || 0} duties`,
                                             keywords: `${c.person.department || c.person.dept || ''} ${c.person.room || ''}`
                                         }))}
                                         value={targetPerson ? targetPerson.index : ''}
@@ -312,10 +360,62 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                     </div>
                                     <button
                                         onClick={handleConfirmSwap}
-                                        className="px-5 py-2.5 bg-retro-blue text-white rounded-lg font-black text-xs uppercase border-2 border-retro-dark shadow-sm hover:bg-blue-600 transition-all shrink-0"
+                                        disabled={swapIssues.some(i => i.level === 'error')}
+                                        className="px-5 py-2.5 bg-retro-blue text-white rounded-lg font-black text-xs uppercase border-2 border-retro-dark shadow-sm hover:bg-blue-600 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                                     >
                                         Confirm Swap
                                     </button>
+                                </div>
+                            )}
+                            {targetPerson && <IssueList issues={swapIssues} />}
+                            </>) : (
+                                <div className="space-y-4">
+                                    <div>
+                                        <label className="block text-[10px] font-black text-retro-dark uppercase tracking-wider mb-1">
+                                            Free {selectedPerson.role === 'Deputy' ? 'Professors' : 'Faculty'} for {selectedPerson.date} {selectedPerson.session.toUpperCase()} ({freeCandidates.length})
+                                        </label>
+                                        <SearchSelect
+                                            options={freeCandidates.map(c => ({
+                                                value: c.faculty._id,
+                                                label: `${c.faculty.name} (${c.faculty.initials || 'N/A'})`,
+                                                detail: `${c.duties} duties${c.busyOtherSession ? ` · has ${selectedPerson.session === 'morning' ? 'PM' : 'AM'}` : ''}`,
+                                                keywords: `${c.faculty.department || ''} ${c.faculty.designation || ''}`
+                                            }))}
+                                            value={replaceFacultyId}
+                                            onChange={setReplaceFacultyId}
+                                            placeholder={allFaculty.length === 0 ? 'Loading faculty...' : '-- Choose a free faculty member --'}
+                                            searchPlaceholder="Search name, initials or dept..."
+                                            emptyText="No free faculty match"
+                                            buttonClassName="px-3 py-2 rounded-lg border-2 border-retro-dark font-bold text-xs uppercase"
+                                        />
+                                        <p className="text-[10px] font-bold text-retro-secondary mt-1">
+                                            Only active faculty not already on duty in this session. Those free all day and with fewest duties are listed first.
+                                        </p>
+                                    </div>
+
+                                    {replaceCandidate && (
+                                        <div className="bg-white p-4 rounded-lg border-2 border-retro-blue flex items-center justify-between gap-4">
+                                            <div className="flex-1 text-center">
+                                                <span className="text-[10px] font-black text-retro-secondary uppercase block">Removed from duty</span>
+                                                <span className="font-black text-retro-dark text-sm">{selectedPerson.person.name}</span>
+                                                <span className="text-xs font-mono block text-retro-blue">Room: {selectedPerson.person.room || 'Unassigned'}</span>
+                                            </div>
+                                            <i className="bi bi-arrow-right text-2xl text-retro-blue"></i>
+                                            <div className="flex-1 text-center">
+                                                <span className="text-[10px] font-black text-retro-secondary uppercase block">Takes the duty</span>
+                                                <span className="font-black text-retro-dark text-sm">{replaceCandidate.faculty.name}</span>
+                                                <span className="text-xs font-mono block text-retro-blue">{replaceCandidate.faculty.department}</span>
+                                            </div>
+                                            <button
+                                                onClick={handleConfirmReplace}
+                                                disabled={replaceIssues.some(i => i.level === 'error')}
+                                                className="px-5 py-2.5 bg-retro-blue text-white rounded-lg font-black text-xs uppercase border-2 border-retro-dark shadow-sm hover:bg-blue-600 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            >
+                                                Confirm Replace
+                                            </button>
+                                        </div>
+                                    )}
+                                    {replaceCandidate && <IssueList issues={replaceIssues} />}
                                 </div>
                             )}
                         </div>

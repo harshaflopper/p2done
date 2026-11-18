@@ -1,0 +1,119 @@
+// Helpers for Edit Session Allotment: swapping, replacing with a free faculty
+// member, and checking that a change does not create a duty clash.
+// sessionData shape: { date: { morning|afternoon: { deputies: [], invigilators: [] } } }
+
+const SESSIONS = ['morning', 'afternoon'];
+const listKeyFor = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
+
+const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
+// Identity of a person across sessions: faculty _id when present, otherwise the name
+export const personKey = (p) => (p?._id ? String(p._id) : `name:${normalize(p?.name)}`);
+
+export const isTrueProfessor = (designation) => {
+    const d = (designation || '').toLowerCase();
+    return d.includes('professor') && !d.includes('assistant') && !d.includes('associate');
+};
+
+const peopleIn = (data, date, session) => {
+    const s = data[date]?.[session];
+    return s ? [...(s.deputies || []), ...(s.invigilators || [])] : [];
+};
+
+// { personKey: number of duties } across every loaded date and session
+export const countDuties = (data) => {
+    const counts = {};
+    Object.keys(data).forEach(date => SESSIONS.forEach(session => {
+        peopleIn(data, date, session).forEach(p => {
+            const key = personKey(p);
+            counts[key] = (counts[key] || 0) + 1;
+        });
+    }));
+    return counts;
+};
+
+// Swap two duty slots; each slot keeps its room and serial number
+export const applySwap = (data, src, tgt) => {
+    const updated = JSON.parse(JSON.stringify(data));
+    const srcList = updated[src.date][src.session][listKeyFor(src.role)];
+    const tgtList = updated[tgt.date][tgt.session][listKeyFor(tgt.role)];
+    const srcPerson = srcList[src.index];
+    const tgtPerson = tgtList[tgt.index];
+
+    srcList[src.index] = { ...tgtPerson, room: srcPerson.room || '', slNo: srcPerson.slNo || src.index + 1 };
+    tgtList[tgt.index] = { ...srcPerson, room: tgtPerson.room || '', slNo: tgtPerson.slNo || tgt.index + 1 };
+    return updated;
+};
+
+// Put a faculty member from the directory into a slot; the slot keeps its room and serial number
+export const applyReplace = (data, src, faculty) => {
+    const updated = JSON.parse(JSON.stringify(data));
+    const list = updated[src.date][src.session][listKeyFor(src.role)];
+    const old = list[src.index];
+    list[src.index] = {
+        _id: faculty._id,
+        name: faculty.name,
+        initials: faculty.initials,
+        designation: faculty.designation,
+        department: faculty.department,
+        dept: faculty.department,
+        email: faculty.email || '',
+        phone: faculty.phone || '',
+        isActive: faculty.isActive,
+        room: old.room || '',
+        slNo: old.slNo || src.index + 1
+    };
+    return updated;
+};
+
+// Checks the given people on the given dates after a change.
+// Returns [{ level: 'error' | 'warn', text }]; errors must block the change.
+export const findClashes = (data, people, dates) => {
+    const issues = [];
+    people.forEach(person => {
+        const key = personKey(person);
+        [...new Set(dates)].forEach(date => {
+            const working = SESSIONS.filter(session => {
+                const count = peopleIn(data, date, session).filter(p => personKey(p) === key).length;
+                if (count > 1) {
+                    issues.push({ level: 'error', text: `${person.name} would be on duty twice in ${date} ${session.toUpperCase()}.` });
+                }
+                return count > 0;
+            });
+            if (working.length === 2) {
+                issues.push({ level: 'warn', text: `${person.name} would have both AM and PM duty on ${date}.` });
+            }
+        });
+    });
+    return issues;
+};
+
+// Faculty from the directory who can take a slot: active, right role, and not already in that session.
+// Sorted so those free all day and with fewest duties come first.
+export const freeFacultyFor = (data, allFaculty, date, session, role) => {
+    const inSession = new Set(peopleIn(data, date, session).map(personKey));
+    const otherSession = session === 'morning' ? 'afternoon' : 'morning';
+    const inOtherSession = new Set(peopleIn(data, date, otherSession).map(personKey));
+    const counts = countDuties(data);
+    const wantProfessor = role === 'Deputy';
+
+    return allFaculty
+        .filter(f => f.isActive && isTrueProfessor(f.designation) === wantProfessor)
+        .map(f => {
+            const key = personKey(f);
+            const nameKey = `name:${normalize(f.name)}`;
+            return {
+                faculty: f,
+                // Older allotments may only carry the name, so check both identities
+                busyThisSession: inSession.has(key) || inSession.has(nameKey),
+                busyOtherSession: inOtherSession.has(key) || inOtherSession.has(nameKey),
+                duties: (counts[key] || 0) + (key !== nameKey ? counts[nameKey] || 0 : 0)
+            };
+        })
+        .filter(c => !c.busyThisSession)
+        .sort((a, b) =>
+            Number(a.busyOtherSession) - Number(b.busyOtherSession) ||
+            a.duties - b.duties ||
+            a.faculty.name.localeCompare(b.faculty.name)
+        );
+};
