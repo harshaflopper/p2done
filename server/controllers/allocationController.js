@@ -3,11 +3,11 @@ const SessionConfig = require('../models/SessionConfig'); // Keeping for legacy 
 const AllocationDetail = require('../models/AllocationDetail'); // Keeping for legacy reference or cleanup
 
 const Faculty = require('../models/Faculty');
+const { debug } = require('../utils/logger');
 
 // Helper to sync duties to Faculty profiles
 const syncFacultyDuties = async () => {
     try {
-        console.log('Syncing Faculty Duties...');
         const allSessions = await SessionData.find().lean();
         const allFaculty = await Faculty.find().lean();
 
@@ -15,6 +15,8 @@ const syncFacultyDuties = async () => {
         const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
         // 1. Map normalized names/initials to Faculty IDs
+        // Match allotted people by their faculty _id first (survives renames), then by name/initials
+        const facultyIds = new Set(allFaculty.map(f => f._id.toString()));
         const facultyMap = {};
         allFaculty.forEach(f => {
             const id = f._id.toString();
@@ -40,7 +42,8 @@ const syncFacultyDuties = async () => {
                 const normInitials = normalize(person.initials);
 
                 // Try to find faculty ID
-                const fid = facultyMap[normName] || facultyMap[normInitials];
+                const personId = person._id ? String(person._id) : '';
+                const fid = facultyIds.has(personId) ? personId : (facultyMap[normName] || facultyMap[normInitials]);
 
                 if (fid) {
                     facultyUpdates[fid].duties.push({
@@ -73,7 +76,7 @@ const syncFacultyDuties = async () => {
 
         if (ops.length > 0) {
             await Faculty.bulkWrite(ops);
-            console.log(`Synced duties for ${ops.length} faculty members.`);
+            debug(`Synced duties for ${ops.length} faculty members.`);
         }
 
     } catch (err) {
@@ -101,7 +104,7 @@ exports.saveAllocations = async (req, res) => {
             }
         }
 
-        console.log('Received session data for save:', Object.keys(sessionData));
+        debug('Saving sessions for dates:', Object.keys(sessionData).length);
 
         const ops = [];
         
@@ -181,24 +184,26 @@ exports.getAllAllocations = async (req, res) => {
         const facultyList = await require('../models/Faculty').find().lean();
         const docs = await SessionData.find().lean();
 
-        console.log(`Loaded ${facultyList.length} faculty for data enrichment.`);
-        if (facultyList.length > 0) {
-            console.log('Sample Faculty Record:', JSON.stringify(facultyList[0], null, 2));
-        }
 
         const extractPhoneVal = (f) => f.Phone || f.phone || f.mobile || f.Mobile || f.contact || f.Contact || f.phone_no || f.mobile_no || '';
         const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
         const facultyMap = {};
+        const facultyById = {};
         facultyList.forEach(f => {
             const phoneStr = extractPhoneVal(f);
-            const data = { phone: phoneStr, department: f.department || f.dept || '' };
+            const data = {
+                phone: phoneStr,
+                department: f.department || f.dept || '',
+                name: f.name,
+                initials: f.initials,
+                designation: f.designation
+            };
+            facultyById[f._id.toString()] = data;
             if (f.initials) facultyMap[normalize(f.initials)] = data;
             if (f.name) facultyMap[normalize(f.name)] = data;
         });
 
-        // Debug: Log first 5 keys to verify format
-        console.log('Sample Normalized Keys:', Object.keys(facultyMap).slice(0, 5));
 
         const sessionData = {};
 
@@ -214,11 +219,18 @@ exports.getAllAllocations = async (req, res) => {
                 const normInitials = normalize(person.initials);
                 const normName = normalize(person.name);
 
-                // Try Exact Match on Normalized Keys
-                let info = facultyMap[normName] || facultyMap[normInitials];
+                // Match by faculty _id first; older records fall back to name/initials
+                const byId = person._id ? facultyById[String(person._id)] : null;
+                const info = byId || facultyMap[normName] || facultyMap[normInitials];
+
+                if (byId) {
+                    // Show the faculty member's current details even if they were edited after allotment
+                    person.name = byId.name;
+                    person.initials = byId.initials;
+                    person.designation = byId.designation;
+                }
 
                 if (info) {
-                    console.log(`Matched ${person.name} -> Phone: ${info.phone}, Dept: ${info.department}`);
                     // Inject EVERY possible alias to be safe with exportUtils.js
                     person.phone = info.phone;
                     person.contact = info.phone;
@@ -227,7 +239,7 @@ exports.getAllAllocations = async (req, res) => {
                     person.dept = info.department;
                     person.department = info.department;
                 } else {
-                    console.log(`Failed to match: ${person.name} (${normName})`);
+                    debug('No faculty record matched an allotted person');
                 }
             };
 
@@ -295,9 +307,6 @@ exports.getFacultyAllocations = async (req, res) => {
             return res.status(404).json({ msg: 'Faculty not found' });
         }
 
-        console.log(`DEBUG API: Fetching duties for ${faculty.name}`);
-        console.log(`DEBUG API: Duties count: ${faculty.duties ? faculty.duties.length : 'undefined'}`);
-        // console.log(`DEBUG API: Full object:`, faculty);
 
         res.json(faculty.duties || []);
     } catch (err) {

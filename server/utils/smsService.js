@@ -5,6 +5,7 @@
  * Payload: { "recipients": ["+917349117072"], "body": "Message text..." }
  */
 const path = require('path');
+const { debug } = require('./logger');
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
@@ -88,10 +89,8 @@ const sendSMS = async ({ numbers, message }) => {
     }
 
     if (isDryRun) {
-        console.log(`\n=================== [VENDEL.CC SMS DRY RUN] ===================`);
-        console.log(`Recipients : ${JSON.stringify(targetList)}`);
-        console.log(`Message    : ${message}`);
-        console.log(`================================================================\n`);
+        console.log(`[SMS DRY RUN] ${targetList.length} message(s) not sent`);
+        debug('Dry run recipients:', targetList, 'message:', message);
         return {
             success: true,
             dryRun: true,
@@ -101,7 +100,7 @@ const sendSMS = async ({ numbers, message }) => {
     }
 
     try {
-        console.log(`[VENDEL DISPATCH] Sending POST to https://app.vendel.cc/api/sms/send for ${targetList.join(', ')}...`);
+        debug(`Sending SMS to ${targetList.length} recipient(s)`);
 
         const payloadObj = {
             recipients: targetList,
@@ -120,7 +119,7 @@ const sendSMS = async ({ numbers, message }) => {
 
         for (const url of endpoints) {
             try {
-                console.log(`[VENDEL DISPATCH] Attempting request to ${url}...`);
+                debug(`Trying SMS endpoint ${url}`);
 
                 let rawRes = null;
                 try {
@@ -137,13 +136,13 @@ const sendSMS = async ({ numbers, message }) => {
                         signal: AbortSignal.timeout(7000)
                     });
                 } catch (fetchErr) {
-                    console.log(`[VENDEL DISPATCH] Fetch POST to ${url} failed (${fetchErr.message}). Retrying via native HTTP/HTTPS...`);
+                    debug(`Fetch to ${url} failed (${fetchErr.message}), retrying via native HTTPS`);
                     rawRes = await sendNativeHttpRequest(url, payloadObj, apiKey);
                 }
 
                 if (rawRes) {
                     const rawText = await rawRes.text();
-                    console.log(`[VENDEL API RESPONSE (${url})]:`, rawText.substring(0, 300));
+                    debug(`SMS API response from ${url}:`, rawText.substring(0, 300));
 
                     try {
                         const parsed = JSON.parse(rawText);
@@ -153,11 +152,11 @@ const sendSMS = async ({ numbers, message }) => {
                             break;
                         }
                     } catch (parseErr) {
-                        console.log(`[VENDEL DISPATCH] Non-JSON response from ${url}.`);
+                        debug(`Non-JSON response from ${url}`);
                     }
                 }
             } catch (err) {
-                console.log(`[VENDEL DISPATCH] Endpoint ${url} failed: ${err.message}`);
+                console.error(`SMS endpoint ${url} failed: ${err.message}`);
                 lastErr = err;
             }
         }

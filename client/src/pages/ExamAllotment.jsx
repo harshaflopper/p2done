@@ -176,7 +176,6 @@ const ExamAllotment = () => {
         }
 
         const result = startAllocation(config, faculty);
-        console.log('Allocation result:', result);
         alert('Allocation complete!');
     };
 

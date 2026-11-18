@@ -12,15 +12,12 @@ const generateToken = (id, role, username) => {
 // @access  Public
 const authUser = async (req, res) => {
     const { username, password } = req.body;
-    console.log(`Login attempt for: ${username}`);
 
     try {
         const user = await User.findOne({ username });
 
         if (user) {
-            console.log(`User found: ${user.username}`);
             const isMatch = await user.matchPassword(password);
-            console.log(`Password match result: ${isMatch}`);
 
             if (isMatch) {
                 res.json({
@@ -31,8 +28,6 @@ const authUser = async (req, res) => {
                 });
                 return;
             }
-        } else {
-            console.log('User not found');
         }
 
         res.status(401).json({ msg: 'Invalid username or password' });

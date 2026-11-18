@@ -1,6 +1,7 @@
 const SessionData = require('../models/SessionData');
 const Faculty = require('../models/Faculty');
 const { sendSMS } = require('../utils/smsService');
+const { debug } = require('../utils/logger');
 
 // Helper to normalize strings for exact/fuzzy matching
 const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -35,7 +36,7 @@ const getSMSConfig = async (req, res) => {
         const dryRunEnv = String(process.env.SMS_DRY_RUN || 'false').toLowerCase().trim();
         const isDryRun = dryRunEnv === 'true' || !isConfigured;
         
-        console.log(`[SMS CONFIG API] Vendel.cc Configured: ${isConfigured}, DryRun: ${isDryRun}`);
+        debug(`SMS config: configured=${isConfigured}, dryRun=${isDryRun}`);
 
         res.json({
             provider: 'vendel',
@@ -77,20 +78,9 @@ const previewSMS = async (req, res) => {
         }
 
         // 2. Fetch Faculty collection directly from DB for phone & dept matching
-        let facultyList = await Faculty.find().lean();
+        const facultyList = await Faculty.find().lean();
 
-        if (!facultyList || facultyList.length < 10) {
-            console.log('[SMS PREVIEW] Faculty collection has few or zero entries. Auto-seeding database from source files...');
-            try {
-                const seedDatabase = require('../utils/autoSeed');
-                await seedDatabase(true);
-                facultyList = await Faculty.find().lean();
-            } catch (seedErr) {
-                console.error('[SMS PREVIEW] Auto-seed error:', seedErr);
-            }
-        }
-
-        console.log(`[SMS PREVIEW] Loaded ${docs.length} session docs and ${facultyList.length} faculty members from DB.`);
+        debug(`SMS preview: ${docs.length} sessions, ${facultyList.length} faculty`);
 
         // 3. Build faculty lookup map using exact normalization used in getAllAllocations
         const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -98,6 +88,7 @@ const previewSMS = async (req, res) => {
         const extractPhoneVal = (f) => f.phone || f.Phone || f.mobile || f.Mobile || f.contact || f.Contact || f.phone_no || f.mobile_no || '';
 
         const facultyMap = {};
+        const facultyById = {};
         facultyList.forEach(f => {
             const phoneStr = extractPhoneVal(f);
             const data = {
@@ -106,6 +97,7 @@ const previewSMS = async (req, res) => {
                 name: f.name,
                 initials: f.initials
             };
+            facultyById[f._id.toString()] = data;
             if (f.initials) facultyMap[normalize(f.initials)] = data;
             if (f.name) facultyMap[normalize(f.name)] = data;
         });
@@ -123,11 +115,15 @@ const previewSMS = async (req, res) => {
                 const normName = normalize(person.name);
                 const normInitials = normalize(person.initials);
 
-                // Exact lookup matching getAllAllocations
-                const info = facultyMap[normName] || facultyMap[normInitials] || {};
-                
+                // Match by faculty _id first (survives renames), then name/initials
+                const byId = person._id ? facultyById[String(person._id)] : null;
+                const info = byId || facultyMap[normName] || facultyMap[normInitials] || {};
+
                 // Helper to get 10-digit phone with DB fallback
                 const getPhoneWithFallback = () => {
+                    // A record matched by _id always has the current phone number
+                    const fromDb = (byId?.phone || '').trim();
+                    if (fromDb.replace(/[^0-9]/g, '').length >= 10) return fromDb;
                     const fromPerson = (person.phone || person.contact || person.mobile || '').trim();
                     const cleanPerson = fromPerson.replace(/[^0-9]/g, '').slice(-10);
                     if (cleanPerson.length === 10) return fromPerson;
@@ -137,11 +133,11 @@ const previewSMS = async (req, res) => {
                 const rawPhone = getPhoneWithFallback();
                 const department = (person.department || person.dept || info.department || '').trim();
 
-                const key = normName || normInitials || (person.name || person.initials);
+                const key = byId ? String(person._id) : (normName || normInitials || (person.name || person.initials));
 
                 if (!facultyDuties[key]) {
                     facultyDuties[key] = {
-                        name: person.name || info.name || 'Faculty',
+                        name: (byId && byId.name) || person.name || info.name || 'Faculty',
                         initials: person.initials || info.initials || '',
                         phone: rawPhone,
                         department: department,
@@ -331,7 +327,7 @@ const testGateway = async (req, res) => {
         const testPhone = req.body?.phone || req.query?.phone || '7349117072';
         const testMessage = req.body?.message || 'SIT Tumakuru Exam Allotment Test Alert via Textlocal Gateway.';
 
-        console.log(`[SMS TEST ENDPOINT] Initiating gateway test for phone: ${testPhone}`);
+        debug('SMS gateway test requested');
         const result = await sendSMS({
             numbers: testPhone,
             message: testMessage

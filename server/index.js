@@ -14,21 +14,30 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cors());
 
 // Database Connection
+// Faculty are no longer auto-imported on startup; run scripts/seedUsers.js or
+// utils/autoSeed.js by hand if a fresh database ever needs data.
 const connectDB = require('./config/db');
-const seedDatabase = require('./utils/autoSeed');
-connectDB().then(async () => {
-    seedDatabase();
-    
-    try {
-        console.log('Database connected successfully.');
-    } catch (err) {
-        console.error('Database Connection Error:', err);
-    }
-});
+connectDB();
 
 // Routes
 app.get('/', (req, res) => {
     res.send('Faculty Exam Allotment API is running');
+});
+
+// Keep-alive: a Vercel schedule calls this daily so the free MongoDB Atlas
+// cluster always sees activity and is never paused for inactivity
+app.get('/api/health', async (req, res) => {
+    try {
+        await mongoose.connection.db.collection('heartbeats').updateOne(
+            { _id: 'keepalive' },
+            { $set: { lastPing: new Date() } },
+            { upsert: true }
+        );
+        res.json({ ok: true, time: new Date().toISOString() });
+    } catch (err) {
+        console.error('Health check failed:', err.message);
+        res.status(500).json({ ok: false });
+    }
 });
 
 // Import Routes

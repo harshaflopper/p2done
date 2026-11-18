@@ -11,10 +11,8 @@ export const AuthProvider = ({ children }) => {
     useEffect(() => {
         const token = localStorage.getItem('token');
         if (token) {
-            console.log("Token found:", token); // DEBUG
             try {
                 const decoded = jwtDecode(token);
-                console.log("Decoded Token:", decoded); // DEBUG
 
                 // Check expiry if needed (decoded.exp)
 

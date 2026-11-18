@@ -164,7 +164,6 @@ const RoomAllotment = () => {
                 return;
             }
 
-            console.log('Loaded valid data from DB:', validData);
 
             // AUTO-ALLOCATION LOGIC
             const hasAssignments = checkIfAllocated(validData);
@@ -206,7 +205,6 @@ const RoomAllotment = () => {
     useEffect(() => {
         const handleAIDownload = (e) => {
             const data = e.detail;
-            console.log("AI PDF Request:", data);
             if (Object.keys(sessionData).length > 0) {
                 if (data.downloadType === 'department') {
                     generateDepartmentPDF(sessionData, data.department);
@@ -246,7 +244,6 @@ const RoomAllotment = () => {
         }
 
         try {
-            console.log('Sending sessionData:', JSON.stringify(sessionData, null, 2));
             const res = await axios.post('/api/allocations', { ...sessionData, password: pin });
             alert(`Allocations saved! Stats: ${JSON.stringify(res.data.stats)}`);
             // Disable buttons after successful manual save

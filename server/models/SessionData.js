@@ -17,11 +17,9 @@ const sessionDataSchema = new mongoose.Schema({
     },
     createdAt: {
         type: Date,
-        default: Date.now,
-        expires: '180d' // Optional: Auto-expire after 6 months to prevent infinite growth? 
-        // User asked about strain. TTL index is a good answer.
-        // Let's add it but maybe longer, or just rely on manual clear.
-        // User manual clear is safer. I'll omit expires for now or make it very long (1 year).
+        // No auto-expiry: allotments stay until cleared from Settings.
+        // The old 180-day TTL index is dropped by scripts/migrateDepartments.js.
+        default: Date.now
     }
 });
 

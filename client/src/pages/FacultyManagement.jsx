@@ -6,6 +6,8 @@ import FacultyTable from '../components/FacultyTable';
 import AddFacultyModal from '../components/AddFacultyModal';
 import FacultyDutiesModal from '../components/FacultyDutiesModal';
 import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
+import ImportFacultyModal from '../components/ImportFacultyModal';
+import { downloadFacultyTemplate } from '../utils/facultyExcel';
 import { generateDepartmentReport } from '../utils/exportUtils';
 
 const FacultyManagement = () => {
@@ -21,6 +23,7 @@ const FacultyManagement = () => {
     const [editingFaculty, setEditingFaculty] = useState(null);
     const [deptActionLoading, setDeptActionLoading] = useState(false);
     const [isDeptDeleteOpen, setIsDeptDeleteOpen] = useState(false);
+    const [isImportOpen, setIsImportOpen] = useState(false);
 
     useEffect(() => {
         fetchFaculty();
@@ -59,58 +62,16 @@ const FacultyManagement = () => {
 
     const handleExportAllocations = async () => {
         try {
+            // The API returns { date: { session: { deputies, invigilators } } } with phone and department filled in
             const res = await axios.get('/api/allocations');
-            const allocations = res.data;
+            const sessionData = res.data;
 
-            if (allocations.length === 0) {
+            if (!sessionData || Object.keys(sessionData).length === 0) {
                 alert('No allocations found in database to export.');
                 return;
             }
 
-            // Transform DB flat data to sessionData format for generator
-            // sessionData structure: { date: { session: { deputies: [], invigilators: [] } } }
-            const sessionData = {};
-
-            allocations.forEach(alloc => {
-                const { date, session } = alloc;
-                if (!sessionData[date]) sessionData[date] = {};
-                if (!sessionData[date][session]) sessionData[date][session] = { deputies: [], invigilators: [] };
-
-                const person = {
-                    name: alloc.facultyName,
-                    initials: alloc.initials,
-                    designation: alloc.designation,
-                    // Use populated department if available, otherwise 'Unknown'
-                    department: alloc.facultyId?.department || 'Unknown',
-                    dept: alloc.facultyId?.department || 'Unknown',
-                    room: alloc.room,
-                    role: alloc.role,
-                    // phone/mobile not strictly in DB allocationDetail but might be needed?
-                    // AllocationDetail doesn't store phone. Generator uses 'phone' or 'contact'.
-                    // We might miss phone numbers here unless we fetch full faculty details.
-                    // For now, let's leave phone empty or try to map if we have faculty list loaded.
-                };
-
-                // Try to find phone from loaded faculty list
-                const facultyDetails = faculty.find(f => f._id === alloc.facultyId?._id || f.initials === alloc.initials);
-                if (facultyDetails) {
-                    person.phone = facultyDetails.phone;
-                    person.contact = facultyDetails.phone;
-                    if (!person.department || person.department === 'Unknown') {
-                        person.department = facultyDetails.department;
-                        person.dept = facultyDetails.department;
-                    }
-                }
-
-                if (alloc.role === 'Deputy') {
-                    sessionData[date][session].deputies.push(person);
-                } else {
-                    sessionData[date][session].invigilators.push(person);
-                }
-            });
-
             generateDepartmentReport(sessionData);
-
         } catch (err) {
             console.error('Export Error:', err);
             alert('Failed to export allocations.');
@@ -128,7 +89,7 @@ const FacultyManagement = () => {
             }
         } catch (err) {
             console.error('Error adding faculty:', err);
-            alert('Failed to add faculty');
+            alert(err.response?.data?.msg || 'Failed to add faculty');
         }
     };
 
@@ -143,7 +104,7 @@ const FacultyManagement = () => {
             }
         } catch (err) {
             console.error('Error updating faculty:', err);
-            alert('Failed to update faculty');
+            alert(err.response?.data?.msg || 'Failed to update faculty');
         }
     };
 
@@ -396,7 +357,7 @@ const FacultyManagement = () => {
             ) : (
                 <>
                     {/* Department Actions (Admin) */}
-                    {user && user.role === 'admin' && departmentFilter && deptFaculty.length > 0 && (
+                    {user && user.role === 'admin' && departmentFilter && (
                         <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark px-6 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                             <div>
                                 <h4 className="font-black text-retro-dark text-sm uppercase tracking-tight">{departmentFilter}</h4>
@@ -404,10 +365,24 @@ const FacultyManagement = () => {
                                     {deptActiveCount} of {deptFaculty.length} Active
                                 </p>
                             </div>
-                            <div className="flex gap-3">
+                            <div className="flex flex-wrap gap-3">
+                                <button
+                                    onClick={() => downloadFacultyTemplate(departmentFilter, deptFaculty)}
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark bg-white text-retro-dark hover:bg-retro-cream/40 shadow-sm transition-all active:translate-y-[1px]"
+                                >
+                                    <i className="bi bi-file-earmark-arrow-down-fill text-base text-emerald-700"></i>
+                                    Excel Template
+                                </button>
+                                <button
+                                    onClick={() => setIsImportOpen(true)}
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark bg-retro-blue text-white hover:bg-retro-blue/90 shadow-sm transition-all active:translate-y-[1px]"
+                                >
+                                    <i className="bi bi-file-earmark-arrow-up-fill text-base"></i>
+                                    Upload Excel
+                                </button>
                                 <button
                                     onClick={() => handleDepartmentStatus(deptAllInactive)}
-                                    disabled={deptActionLoading}
+                                    disabled={deptActionLoading || deptFaculty.length === 0}
                                     className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark shadow-sm transition-all active:translate-y-[1px] disabled:opacity-50 ${deptAllInactive
                                         ? 'bg-emerald-600 text-white hover:bg-emerald-500'
                                         : 'bg-white text-retro-dark hover:bg-slate-100'
@@ -418,7 +393,7 @@ const FacultyManagement = () => {
                                 </button>
                                 <button
                                     onClick={() => setIsDeptDeleteOpen(true)}
-                                    disabled={deptActionLoading}
+                                    disabled={deptActionLoading || deptFaculty.length === 0}
                                     className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark bg-white text-retro-red hover:bg-retro-red hover:text-white shadow-sm transition-all active:translate-y-[1px] disabled:opacity-50"
                                 >
                                     <i className="bi bi-trash-fill text-base"></i>
@@ -454,6 +429,17 @@ const FacultyManagement = () => {
                     departments={departments}
                     faculty={faculty}
                     initialData={editingFaculty}
+                />
+            )}
+
+            {isImportOpen && (
+                <ImportFacultyModal
+                    department={departmentFilter}
+                    onClose={() => setIsImportOpen(false)}
+                    onImported={() => {
+                        setIsImportOpen(false);
+                        fetchFaculty();
+                    }}
                 />
             )}
 

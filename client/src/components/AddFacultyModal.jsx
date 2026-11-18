@@ -20,9 +20,9 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty, initialData = 
         setFormData({ ...formData, [name]: value });
 
         if (name === 'initials') {
-            const exists = faculty.some(f => f._id !== initialData?._id && f.initials.toLowerCase() === value.toLowerCase());
+            const exists = faculty.some(f => f._id !== initialData?._id && f.department === formData.department && f.initials.toLowerCase() === value.toLowerCase());
             if (exists) {
-                setError('Initials must be unique.');
+                setError('Initials already used in this department.');
             } else {
                 setError('');
             }
@@ -114,21 +114,21 @@ const AddFacultyModal = ({ onClose, onSave, departments, faculty, initialData = 
                             <label className="block text-xs font-black text-retro-dark uppercase tracking-wider mb-2">
                                 Department <span className="text-retro-red">*</span>
                             </label>
-                            <input
-                                type="text"
-                                className="w-full px-4 py-3 rounded-lg border-2 border-retro-border bg-retro-cream/20 text-retro-dark placeholder-retro-secondary/50 font-bold focus:border-retro-blue focus:bg-white focus:outline-none transition-all shadow-sm"
-                                name="department"
-                                required
-                                list="deptList"
-                                value={formData.department}
-                                onChange={handleChange}
-                                placeholder="Select or Type New Department"
-                            />
-                            <datalist id="deptList">
-                                {departments.map(dept => (
-                                    <option key={dept} value={dept} />
-                                ))}
-                            </datalist>
+                            <div className="relative">
+                                <select
+                                    className="w-full px-4 py-3 rounded-lg border-2 border-retro-border bg-retro-cream/20 text-retro-dark font-bold focus:border-retro-blue focus:bg-white focus:outline-none transition-all appearance-none shadow-sm cursor-pointer"
+                                    name="department"
+                                    required
+                                    value={formData.department}
+                                    onChange={handleChange}
+                                >
+                                    <option value="">Select department...</option>
+                                    {departments.map(dept => (
+                                        <option key={dept} value={dept}>{dept}</option>
+                                    ))}
+                                </select>
+                                <i className="bi bi-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-retro-secondary pointer-events-none text-xs"></i>
+                            </div>
                         </div>
 
                         {/* Contact Info */}
