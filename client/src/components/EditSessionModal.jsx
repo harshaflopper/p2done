@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SearchSelect from './SearchSelect';
 
 const AVAILABLE_ROOMS = [
     'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
@@ -276,23 +277,22 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                     <label className="block text-[10px] font-black text-retro-dark uppercase tracking-wider mb-1">
                                         Select {selectedPerson.role === 'Deputy' ? 'Superintendent (Professor)' : 'Invigilator (Lecturer)'} to Swap
                                     </label>
-                                    <select
+                                    <SearchSelect
+                                        options={getTargetCandidates().map(c => ({
+                                            value: c.index,
+                                            label: `${c.person.name} (${c.person.initials || 'N/A'})`,
+                                            detail: c.person.room || 'Unassigned',
+                                            keywords: `${c.person.department || c.person.dept || ''} ${c.person.room || ''}`
+                                        }))}
                                         value={targetPerson ? targetPerson.index : ''}
-                                        onChange={(e) => {
-                                            const idx = parseInt(e.target.value);
-                                            const candidates = getTargetCandidates();
-                                            const found = candidates.find(c => c.index === idx);
+                                        onChange={(idx) => {
+                                            const found = getTargetCandidates().find(c => c.index === idx);
                                             setTargetPerson(found || null);
                                         }}
-                                        className="w-full px-3 py-2 rounded-lg border-2 border-retro-dark bg-white font-bold text-xs uppercase"
-                                    >
-                                        <option value="">-- Choose Faculty to Swap With --</option>
-                                        {getTargetCandidates().map(c => (
-                                            <option key={c.index} value={c.index}>
-                                                {c.person.name} ({c.person.initials || 'N/A'}) - Room: {c.person.room || 'Unassigned'}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        placeholder="-- Choose Faculty to Swap With --"
+                                        searchPlaceholder="Search name, initials, dept or room..."
+                                        buttonClassName="px-3 py-2 rounded-lg border-2 border-retro-dark font-bold text-xs uppercase"
+                                    />
                                 </div>
                             </div>
 
@@ -422,28 +422,28 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                                     <td className="px-4 py-3 text-xs font-mono font-bold text-retro-secondary">{inv.initials || '-'}</td>
                                                     <td className="px-4 py-3 text-xs font-bold text-retro-secondary">{inv.dept || inv.department || '-'}</td>
                                                     <td className="px-4 py-3">
-                                                        <select
+                                                        <SearchSelect
+                                                            options={[...AVAILABLE_ROOMS, ...(inv.room && !AVAILABLE_ROOMS.includes(inv.room) ? [inv.room] : [])].map(r => ({
+                                                                value: r,
+                                                                label: r,
+                                                                detail: invigilatorRoomCounts[r] ? 'in use' : ''
+                                                            }))}
                                                             value={inv.room || ''}
-                                                            onChange={(e) => {
+                                                            onChange={(room) => {
                                                                 const updated = JSON.parse(JSON.stringify(localData));
-                                                                updated[date][session].invigilators[idx].room = e.target.value;
+                                                                updated[date][session].invigilators[idx].room = room;
                                                                 setLocalData(updated);
                                                                 setToast(null);
                                                             }}
-                                                            className={`px-2 py-1 border-2 rounded font-mono text-xs font-bold w-36 bg-white outline-none cursor-pointer transition-colors ${
-                                                                isDup 
-                                                                    ? 'border-red-500 text-red-900 focus:border-red-600 bg-red-50' 
-                                                                    : 'border-retro-dark/30 focus:border-retro-blue hover:border-retro-blue'
+                                                            placeholder="-- Choose Room --"
+                                                            searchPlaceholder="Search room..."
+                                                            className="w-36"
+                                                            buttonClassName={`px-2 py-1 border-2 rounded font-mono text-xs font-bold transition-colors ${
+                                                                isDup
+                                                                    ? 'border-red-500 text-red-900 bg-red-50'
+                                                                    : 'border-retro-dark/30 hover:border-retro-blue'
                                                             }`}
-                                                        >
-                                                            <option value="">-- Choose Room --</option>
-                                                            {AVAILABLE_ROOMS.map(r => (
-                                                                <option key={r} value={r}>{r}</option>
-                                                            ))}
-                                                            {inv.room && !AVAILABLE_ROOMS.includes(inv.room) && (
-                                                                <option value={inv.room}>{inv.room}</option>
-                                                            )}
-                                                        </select>
+                                                        />
                                                         {isDup && (
                                                             <span className="text-[10px] font-bold text-red-600 flex items-center gap-1 mt-0.5">
                                                                 <i className="bi bi-exclamation-triangle-fill"></i> Duplicate Room

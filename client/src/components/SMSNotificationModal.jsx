@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SearchSelect from './SearchSelect';
 import axios from 'axios';
 
 const SMSNotificationModal = ({ isOpen, onClose, sessionData }) => {
@@ -562,17 +563,19 @@ const SMSNotificationModal = ({ isOpen, onClose, sessionData }) => {
                                         <label className="text-[11px] font-black text-retro-dark uppercase tracking-wider block mb-1">
                                             Preview SMS Recipient Simulator
                                         </label>
-                                        <select
+                                        <SearchSelect
+                                            options={filteredRecipients.map(r => ({
+                                                value: recipients.indexOf(r),
+                                                label: r.name,
+                                                detail: r.hasValidPhone ? r.cleanPhone : 'No Phone',
+                                                keywords: `${r.initials || ''} ${r.department || ''} ${r.cleanPhone || ''}`
+                                            }))}
                                             value={selectedPreviewIndex}
-                                            onChange={(e) => setSelectedPreviewIndex(parseInt(e.target.value))}
-                                            className="w-full px-3.5 py-2 rounded-xl border-2 border-retro-dark bg-white font-bold text-xs text-retro-dark outline-none focus:border-retro-dark cursor-pointer shadow-sm"
-                                        >
-                                            {filteredRecipients.map((r, i) => (
-                                                <option key={i} value={recipients.indexOf(r)}>
-                                                    {r.name} ({r.department || 'Dept'}) {r.hasValidPhone ? ` - ${r.cleanPhone}` : ' [No Phone]'}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            onChange={(idx) => setSelectedPreviewIndex(idx)}
+                                            placeholder="Select faculty..."
+                                            searchPlaceholder="Search name, initials, dept or phone..."
+                                            buttonClassName="px-3.5 py-2 rounded-xl border-2 border-retro-dark font-bold text-xs text-retro-dark shadow-sm"
+                                        />
                                     </div>
 
                                     {/* Smartphone Frame Mockup */}
@@ -988,17 +991,19 @@ const SMSNotificationModal = ({ isOpen, onClose, sessionData }) => {
                                         <label className="text-xs font-black text-retro-dark uppercase tracking-wider block">
                                             Target Faculty Member
                                         </label>
-                                        <select
+                                        <SearchSelect
+                                            options={recipients.map((r, i) => ({
+                                                value: i,
+                                                label: r.name,
+                                                detail: r.hasValidPhone ? r.cleanPhone : 'No Phone',
+                                                keywords: `${r.initials || ''} ${r.department || ''} ${r.cleanPhone || ''}`
+                                            }))}
                                             value={selectedRecipientIndex}
-                                            onChange={(e) => handleSelectSingleRecipient(parseInt(e.target.value))}
-                                            className="w-full px-3.5 py-2.5 rounded-xl border-2 border-retro-dark bg-white font-bold text-xs text-retro-dark outline-none focus:border-retro-dark cursor-pointer shadow-sm"
-                                        >
-                                            {recipients.map((r, i) => (
-                                                <option key={i} value={i}>
-                                                    {r.name} ({r.department || 'Dept'}) {r.hasValidPhone ? ` - ${r.cleanPhone}` : ' - [No Phone]'}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            onChange={(idx) => handleSelectSingleRecipient(idx)}
+                                            placeholder="Select faculty..."
+                                            searchPlaceholder="Search name, initials, dept or phone..."
+                                            buttonClassName="px-3.5 py-2.5 rounded-xl border-2 border-retro-dark font-bold text-xs text-retro-dark shadow-sm"
+                                        />
                                     </div>
 
                                     {/* Recipient Phone */}
@@ -1007,7 +1012,7 @@ const SMSNotificationModal = ({ isOpen, onClose, sessionData }) => {
                                             Mobile Number (10 Digits)
                                         </label>
                                         <div className="relative">
-                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-xs text-retro-secondary">🇮🇳 +91</span>
+                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-xs text-retro-secondary">+91</span>
                                             <input
                                                 type="text"
                                                 maxLength="10"
