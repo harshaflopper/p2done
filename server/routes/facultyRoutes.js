@@ -7,11 +7,13 @@ const {
     deleteFaculty,
     toggleStatus,
     setDepartmentStatus,
-    deleteDepartmentFaculty
+    deleteDepartmentFaculty,
+    getDepartments
 } = require('../controllers/facultyController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 router.get('/', protect, getFaculty);
+router.get('/departments', protect, getDepartments);
 router.post('/', protect, admin, addFaculty);
 // Department-wide routes must come before '/:id' so 'department' is not read as an id
 router.patch('/department/status', protect, admin, setDepartmentStatus);

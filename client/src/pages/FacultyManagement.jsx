@@ -29,10 +29,13 @@ const FacultyManagement = () => {
     const fetchFaculty = async () => {
         try {
             setLoading(true);
-            const res = await axios.get('/api/faculty');
+            const [res, deptRes] = await Promise.all([
+                axios.get('/api/faculty'),
+                axios.get('/api/faculty/departments')
+            ]);
             setFaculty(res.data);
 
-            const uniqueDepts = [...new Set(res.data.map(f => f.department))].sort();
+            const uniqueDepts = deptRes.data;
             setDepartments(uniqueDepts);
 
             // Apply AI Filter if navigated from AIChatOverlay
@@ -160,10 +163,9 @@ const FacultyManagement = () => {
     const handleDeleteDepartment = async (password) => {
         setDeptActionLoading(true);
         try {
+            // Removes the faculty only; the department stays listed and selected
             await axios.delete('/api/faculty/department', { data: { department: departmentFilter, password } });
             setFaculty(faculty.filter(f => f.department !== departmentFilter));
-            setDepartments(departments.filter(d => d !== departmentFilter));
-            setDepartmentFilter('');
             setIsDeptDeleteOpen(false);
         } catch (err) {
             console.error('Error deleting department faculty:', err);
@@ -420,7 +422,7 @@ const FacultyManagement = () => {
                                     className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-black text-xs uppercase tracking-wider border-2 border-retro-dark bg-white text-retro-red hover:bg-retro-red hover:text-white shadow-sm transition-all active:translate-y-[1px] disabled:opacity-50"
                                 >
                                     <i className="bi bi-trash-fill text-base"></i>
-                                    Delete Department
+                                    Delete All
                                 </button>
                             </div>
                         </div>
@@ -460,8 +462,8 @@ const FacultyManagement = () => {
                 onClose={() => setIsDeptDeleteOpen(false)}
                 onConfirm={handleDeleteDepartment}
                 loading={deptActionLoading}
-                title="Delete Department"
-                message={`This permanently deletes all ${deptFaculty.length} faculty in ${departmentFilter}. This cannot be undone. Enter your admin password to confirm.`}
+                title="Delete All Faculty"
+                message={`This permanently deletes all ${deptFaculty.length} faculty in ${departmentFilter}. The department itself stays. This cannot be undone. Enter your admin password to confirm.`}
                 confirmText="Delete All"
                 confirmColor="bg-retro-red"
                 icon="bi-trash3-fill"

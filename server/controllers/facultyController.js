@@ -2,6 +2,13 @@ const Faculty = require('../models/Faculty');
 const Department = require('../models/Department');
 const User = require('../models/User');
 
+// Keeps a Department record for every department name, so a department stays
+// listed even when all of its faculty have been deleted
+const ensureDepartment = async (name) => {
+    if (!name) return;
+    await Department.updateOne({ name }, { $setOnInsert: { name } }, { upsert: true });
+};
+
 // @desc    Get all faculty
 // @route   GET /api/faculty
 // @access  Public
@@ -39,6 +46,7 @@ exports.addFaculty = async (req, res) => {
         });
 
         const faculty = await newFaculty.save();
+        await ensureDepartment(faculty.department);
         res.json(faculty);
     } catch (err) {
         console.error(err.message);
@@ -73,6 +81,7 @@ exports.updateFaculty = async (req, res) => {
             { $set: facultyFields },
             { new: true }
         );
+        await ensureDepartment(faculty.department);
 
         res.json(faculty);
     } catch (err) {
@@ -152,6 +161,23 @@ exports.deleteDepartmentFaculty = async (req, res) => {
 
         const result = await Faculty.deleteMany({ department });
         res.json({ msg: `Deleted ${result.deletedCount} faculty`, deleted: result.deletedCount });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).send('Server Error');
+    }
+};
+
+// @desc    List all department names (Department records plus any used by faculty)
+// @route   GET /api/faculty/departments
+// @access  Private
+exports.getDepartments = async (req, res) => {
+    try {
+        const [saved, used] = await Promise.all([
+            Department.find().distinct('name'),
+            Faculty.distinct('department')
+        ]);
+        const names = [...new Set([...saved, ...used])].filter(Boolean).sort();
+        res.json(names);
     } catch (err) {
         console.error(err.message);
         res.status(500).send('Server Error');
