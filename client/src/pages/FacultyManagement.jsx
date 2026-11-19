@@ -7,8 +7,8 @@ import AddFacultyModal from '../components/AddFacultyModal';
 import FacultyDutiesModal from '../components/FacultyDutiesModal';
 import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
 import ImportFacultyModal from '../components/ImportFacultyModal';
+import DepartmentStatusModal from '../components/DepartmentStatusModal';
 import { downloadFacultyTemplate } from '../utils/facultyExcel';
-import { generateDepartmentReport } from '../utils/exportUtils';
 
 const FacultyManagement = () => {
     const location = useLocation();
@@ -24,6 +24,7 @@ const FacultyManagement = () => {
     const [deptActionLoading, setDeptActionLoading] = useState(false);
     const [isDeptDeleteOpen, setIsDeptDeleteOpen] = useState(false);
     const [isImportOpen, setIsImportOpen] = useState(false);
+    const [isDeptStatusOpen, setIsDeptStatusOpen] = useState(false);
 
     useEffect(() => {
         fetchFaculty();
@@ -57,24 +58,6 @@ const FacultyManagement = () => {
         } catch (err) {
             console.error('Error fetching faculty:', err);
             setLoading(false);
-        }
-    };
-
-    const handleExportAllocations = async () => {
-        try {
-            // The API returns { date: { session: { deputies, invigilators } } } with phone and department filled in
-            const res = await axios.get('/api/allocations');
-            const sessionData = res.data;
-
-            if (!sessionData || Object.keys(sessionData).length === 0) {
-                alert('No allocations found in database to export.');
-                return;
-            }
-
-            generateDepartmentReport(sessionData);
-        } catch (err) {
-            console.error('Export Error:', err);
-            alert('Failed to export allocations.');
         }
     };
 
@@ -209,11 +192,11 @@ const FacultyManagement = () => {
                     {user && user.role === 'admin' && (
                         <>
                             <button
-                                onClick={handleExportAllocations}
+                                onClick={() => setIsDeptStatusOpen(true)}
                                 className="flex items-center gap-3 px-5 py-3 rounded-lg bg-white border-2 border-retro-border text-retro-secondary font-bold hover:border-retro-blue hover:text-retro-blue transition-all text-xs uppercase tracking-wider"
                             >
-                                <i className="bi bi-cloud-arrow-down-fill text-lg"></i>
-                                <span>Dept Doc</span>
+                                <i className="bi bi-toggles text-lg"></i>
+                                <span>Department Status</span>
                             </button>
                             <button
                                 onClick={() => setShowModal(true)}
@@ -429,6 +412,17 @@ const FacultyManagement = () => {
                     departments={departments}
                     faculty={faculty}
                     initialData={editingFaculty}
+                />
+            )}
+
+            {isDeptStatusOpen && (
+                <DepartmentStatusModal
+                    departments={departments}
+                    faculty={faculty}
+                    onClose={() => setIsDeptStatusOpen(false)}
+                    onApplied={(depts, isActive) => {
+                        setFaculty(faculty.map(f => depts.includes(f.department) ? { ...f, isActive } : f));
+                    }}
                 />
             )}
 

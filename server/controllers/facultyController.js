@@ -154,17 +154,19 @@ exports.toggleStatus = async (req, res) => {
     }
 };
 
-// @desc    Set every faculty member of a department active or inactive
+// @desc    Set every faculty member of one or more departments active or inactive
 // @route   PATCH /api/faculty/department/status
+// @body    { department: 'Name' } or { departments: ['Name', ...] }, isActive: boolean
 // @access  Private/Admin
 exports.setDepartmentStatus = async (req, res) => {
     try {
-        const { department, isActive } = req.body;
-        if (!department || typeof isActive !== 'boolean') {
-            return res.status(400).json({ msg: 'Department and isActive are required' });
+        const { department, departments, isActive } = req.body;
+        const names = Array.isArray(departments) ? departments.filter(Boolean) : (department ? [department] : []);
+        if (names.length === 0 || typeof isActive !== 'boolean') {
+            return res.status(400).json({ msg: 'At least one department and isActive are required' });
         }
 
-        const result = await Faculty.updateMany({ department }, { $set: { isActive } });
+        const result = await Faculty.updateMany({ department: { $in: names } }, { $set: { isActive } });
         res.json({ msg: `Updated ${result.modifiedCount} faculty`, modified: result.modifiedCount });
     } catch (err) {
         console.error(err.message);

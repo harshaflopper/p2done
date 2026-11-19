@@ -304,7 +304,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                 </span>
                 {otherSessionKeys.has(personKey(person)) && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-black text-amber-800 uppercase">
-                        has {sessionLabel(otherSession)}
+                        has same-day {sessionLabel(otherSession)}
                     </span>
                 )}
             </div>
@@ -530,7 +530,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                             options={freeCandidates.map(c => ({
                                                 value: c.faculty._id,
                                                 label: `${c.faculty.name} (${c.faculty.initials || 'N/A'})`,
-                                                detail: `${c.duties} duties${c.busyOtherSession ? ` · has ${selectedPerson.session === 'morning' ? 'PM' : 'AM'}` : ''}`,
+                                                detail: `${c.duties} duties${c.busyOtherSession ? ` · has same-day ${selectedPerson.session === 'morning' ? 'PM' : 'AM'}` : ''}`,
                                                 keywords: `${c.faculty.department || ''} ${c.faculty.designation || ''}`
                                             }))}
                                             value={replaceFacultyId}
