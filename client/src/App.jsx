@@ -9,10 +9,12 @@ import Settings from './pages/Settings';
 import { AuthProvider } from './context/AuthContext';
 import Login from './pages/Login';
 import ProtectedRoute from './components/ProtectedRoute';
+import IntroSplash from './components/IntroSplash';
 
 function App() {
   return (
     <AuthProvider>
+      <IntroSplash />
       <Router>
         <Routes>
           <Route path="/login" element={<Login />} />
