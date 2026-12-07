@@ -50,12 +50,14 @@ const allocationRoutes = require('./routes/allocationRoutes');
 const authRoutes = require('./routes/authRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const smsRoutes = require('./routes/smsRoutes');
+const examRoutes = require('./routes/examRoutes');
 
 app.use('/api/faculty', facultyRoutes);
 app.use('/api/allocations', allocationRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/sms', smsRoutes);
+app.use('/api/exams', examRoutes);
 
 // On Vercel the platform serves the exported app; locally we listen on PORT
 if (!process.env.VERCEL) {

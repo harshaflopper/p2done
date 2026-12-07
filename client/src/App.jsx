@@ -7,6 +7,7 @@ import RoomAllotment from './pages/RoomAllotment';
 import Settings from './pages/Settings';
 
 import { AuthProvider } from './context/AuthContext';
+import { ExamProvider } from './context/ExamContext';
 import Login from './pages/Login';
 import ProtectedRoute from './components/ProtectedRoute';
 import IntroSplash from './components/IntroSplash';
@@ -14,6 +15,7 @@ import IntroSplash from './components/IntroSplash';
 function App() {
   return (
     <AuthProvider>
+      <ExamProvider>
       <IntroSplash />
       <Router>
         <Routes>
@@ -48,6 +50,7 @@ function App() {
           } />
         </Routes>
       </Router>
+      </ExamProvider>
     </AuthProvider>
   );
 }

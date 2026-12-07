@@ -23,6 +23,23 @@ const FacultyDutiesModal = ({ faculty, onClose }) => {
         }
     }, [faculty]);
 
+    // Group duties by exam, newest exam first; older duties without an exam go last
+    const groupMap = {};
+    duties.forEach(d => {
+        const key = d.examId || 'none';
+        if (!groupMap[key]) groupMap[key] = { key, name: d.examName || 'Earlier allotments', year: d.academicYear || '', duties: [] };
+        groupMap[key].duties.push(d);
+    });
+    const groups = Object.values(groupMap).sort((a, b) => {
+        if (a.key === 'none') return 1;
+        if (b.key === 'none') return -1;
+        return b.duties[b.duties.length - 1].date.localeCompare(a.duties[a.duties.length - 1].date);
+    });
+    const yearTotals = duties.reduce((acc, d) => {
+        if (d.academicYear) acc[d.academicYear] = (acc[d.academicYear] || 0) + 1;
+        return acc;
+    }, {});
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-retro-dark/80 backdrop-blur-sm transition-opacity animate-in fade-in duration-200">
             <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark w-full max-w-4xl overflow-hidden transform transition-all scale-100 flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
@@ -57,58 +74,78 @@ const FacultyDutiesModal = ({ faculty, onClose }) => {
                             </div>
                         </div>
                     ) : (
-                        <div className="overflow-x-auto rounded-xl border-2 border-retro-dark shadow-sm">
-                            <table className="w-full text-left border-collapse">
-                                <thead className="bg-retro-cream text-retro-secondary">
-                                    <tr>
-                                        <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Date</th>
-                                        <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Session</th>
-                                        <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Role</th>
-                                        <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Room</th>
-                                        <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Recorded As</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-retro-dark/10 bg-retro-white">
-                                    {duties.map((duty, idx) => (
-                                        <tr key={idx} className="hover:bg-retro-cream/30 transition-colors group">
-                                            <td className="px-6 py-4">
-                                                <div className="font-bold text-retro-dark text-sm">
-                                                    {new Date(duty.date).toLocaleDateString('en-GB', {
-                                                        weekday: 'short',
-                                                        day: 'numeric',
-                                                        month: 'short'
-                                                    })}
-                                                </div>
-                                                <div className="text-[10px] font-bold text-retro-secondary uppercase tracking-wider">
-                                                    {new Date(duty.date).getFullYear()}
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <span className={`inline-flex items-center px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border-2 ${duty.session === 'morning' || duty.session === 'Morning'
-                                                    ? 'bg-retro-blue/10 text-retro-blue border-retro-blue'
-                                                    : 'bg-retro-red/10 text-retro-red border-retro-red'
-                                                    }`}>
-                                                    {duty.session}
-                                                </span>
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <span className={`font-black text-xs uppercase tracking-wide ${duty.role === 'Deputy' ? 'text-purple-600' : 'text-retro-dark'
-                                                    }`}>
-                                                    {duty.role}
-                                                </span>
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="font-mono font-bold text-retro-dark bg-retro-cream px-2 py-1 rounded border border-retro-dark/20 inline-block text-xs">
-                                                    {duty.room}
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4 text-xs font-bold text-retro-secondary italic">
-                                                {duty.designation}
-                                            </td>
+                        <div className="space-y-6">
+                            {/* Total duties per academic year (all exams of that year) */}
+                            <div className="flex flex-wrap gap-2">
+                                {Object.entries(yearTotals).map(([year, count]) => (
+                                    <span key={year} className="px-3 py-1.5 rounded-lg border-2 border-retro-dark bg-retro-cream text-xs font-black uppercase tracking-wider text-retro-dark">
+                                        Year {year}: {count} {count === 1 ? 'duty' : 'duties'}
+                                    </span>
+                                ))}
+                            </div>
+                            {groups.map(group => (
+                                <div key={group.key} className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="font-black text-retro-dark text-sm uppercase tracking-tight">{group.name}</h4>
+                                        <span className="text-[10px] font-black text-retro-secondary uppercase tracking-widest">
+                                            {group.year ? `${group.year} · ` : ''}{group.duties.length} {group.duties.length === 1 ? 'duty' : 'duties'}
+                                        </span>
+                                    </div>
+                            <div className="overflow-x-auto rounded-xl border-2 border-retro-dark shadow-sm">
+                                <table className="w-full text-left border-collapse">
+                                    <thead className="bg-retro-cream text-retro-secondary">
+                                        <tr>
+                                            <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Date</th>
+                                            <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Session</th>
+                                            <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Role</th>
+                                            <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Room</th>
+                                            <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider border-b-2 border-retro-dark">Recorded As</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                                    </thead>
+                                    <tbody className="divide-y divide-retro-dark/10 bg-retro-white">
+                                        {group.duties.map((duty, idx) => (
+                                            <tr key={idx} className="hover:bg-retro-cream/30 transition-colors group">
+                                                <td className="px-6 py-4">
+                                                    <div className="font-bold text-retro-dark text-sm">
+                                                        {new Date(duty.date).toLocaleDateString('en-GB', {
+                                                            weekday: 'short',
+                                                            day: 'numeric',
+                                                            month: 'short'
+                                                        })}
+                                                    </div>
+                                                    <div className="text-[10px] font-bold text-retro-secondary uppercase tracking-wider">
+                                                        {new Date(duty.date).getFullYear()}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`inline-flex items-center px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border-2 ${duty.session === 'morning' || duty.session === 'Morning'
+                                                        ? 'bg-retro-blue/10 text-retro-blue border-retro-blue'
+                                                        : 'bg-retro-red/10 text-retro-red border-retro-red'
+                                                        }`}>
+                                                        {duty.session}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`font-black text-xs uppercase tracking-wide ${duty.role === 'Deputy' ? 'text-purple-600' : 'text-retro-dark'
+                                                        }`}>
+                                                        {duty.role}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <div className="font-mono font-bold text-retro-dark bg-retro-cream px-2 py-1 rounded border border-retro-dark/20 inline-block text-xs">
+                                                        {duty.room}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 text-xs font-bold text-retro-secondary italic">
+                                                    {duty.designation}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                                </div>
+                            ))}
                         </div>
                     )}
                 </div>

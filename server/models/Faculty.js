@@ -42,7 +42,10 @@ const facultySchema = new mongoose.Schema({
         session: String,
         room: String,
         role: String, // 'Invigilator' or 'Deputy'
-        designation: String
+        designation: String,
+        examId: String,
+        examName: String,
+        academicYear: String
     }]
 }, {
     timestamps: true

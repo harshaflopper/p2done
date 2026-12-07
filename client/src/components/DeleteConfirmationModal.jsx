@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, loading }) => {
+const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, loading, message = null }) => {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
 
@@ -49,7 +49,7 @@ const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, loading }) => {
 
                     {/* Body */}
                     <p className="text-retro-secondary font-medium mb-6 leading-relaxed">
-                        This will permanently delete <span className="font-black text-retro-dark">ALL</span> exam and room allocation data from the database. This action cannot be undone.
+                        {message || (<>This will permanently delete <span className="font-black text-retro-dark">ALL</span> exam and room allocation data from the database. This action cannot be undone.</>)}
                     </p>
 
                     {/* Form */}

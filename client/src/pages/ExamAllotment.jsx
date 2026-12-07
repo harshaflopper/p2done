@@ -1,13 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import useExamAllocation from '../hooks/useExamAllocation';
 import { generateDeputyReport } from '../utils/exportUtils';
 import { useLocation, useNavigate } from 'react-router-dom';
 import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
 import StatusModal from '../components/StatusModal';
+import ExamBar from '../components/ExamBar';
+import ExamCalendar from '../components/ExamCalendar';
+import ExamContext from '../context/ExamContext';
+import { yearBaseline } from '../utils/examUtils';
 
-const ExamAllotment = () => {
+const ExamAllotmentPage = () => {
     const location = useLocation();
+    const { selectedExam, isReadOnly } = useContext(ExamContext);
+    // Allotments are loaded from and saved to the selected exam
+    const examParams = selectedExam ? { params: { examId: selectedExam._id } } : {};
     const navigate = useNavigate();
     const [faculty, setFaculty] = useState([]);
     const [dates, setDates] = useState([]);
@@ -20,7 +27,7 @@ const ExamAllotment = () => {
 
     useEffect(() => {
         fetchFaculty();
-        restoreStateFromDB();
+        if (selectedExam) restoreStateFromDB();
     }, []);
 
     const fetchFaculty = async () => {
@@ -34,7 +41,7 @@ const ExamAllotment = () => {
 
     const restoreStateFromDB = async () => {
         try {
-            const res = await axios.get('/api/allocations');
+            const res = await axios.get('/api/allocations', examParams);
             const data = res.data;
 
             if (data && Object.keys(data).length > 0) {
@@ -76,10 +83,7 @@ const ExamAllotment = () => {
                 setAllocations(restoredAllocations);
                 setStep(3); // Jump to Allocation View
 
-                // Also set Date Range for UI consistency if needed
-                if (restoredDates.length > 0) {
-                    setDateRange({ start: restoredDates[0], end: restoredDates[restoredDates.length - 1] });
-                }
+                setSelectedDates(restoredDates);
             }
         } catch (err) {
             console.error('Failed to restore state:', err);
@@ -118,7 +122,7 @@ const ExamAllotment = () => {
                 
                 // Auto-Allocate and Save immediately
                 setTimeout(async () => {
-                    const newAllocations = startAllocation(fullConfig, faculty);
+                    const newAllocations = startAllocation(fullConfig, faculty, yearBaseline(faculty, selectedExam));
                     setStep(3); 
                     
                     try {
@@ -140,7 +144,7 @@ const ExamAllotment = () => {
                         });
                         
                         console.log('AI Auto-Saving sessionData...');
-                        await axios.post('/api/allocations', { ...sessionData, password: 'AUTO_SAVE_BYPASS' });
+                        await axios.post('/api/allocations', { ...sessionData, password: 'AUTO_SAVE_BYPASS' }, examParams);
                         
                         // Clear the room allotment flag so it auto-assigns rooms upon loading!
                         sessionStorage.removeItem('hasAutoAllocated_rooms_v3');
@@ -175,7 +179,7 @@ const ExamAllotment = () => {
             return;
         }
 
-        const result = startAllocation(config, faculty);
+        const result = startAllocation(config, faculty, yearBaseline(faculty, selectedExam));
         alert('Allocation complete!');
     };
 
@@ -215,7 +219,7 @@ const ExamAllotment = () => {
             const payload = { ...sessionData, password };
 
             console.log('Saving sessionData...');
-            await axios.post('/api/allocations', payload);
+            await axios.post('/api/allocations', payload, examParams);
 
             setIsConfirmModalOpen(false);
             setStatusModal({
@@ -239,19 +243,13 @@ const ExamAllotment = () => {
         }
     };
 
-    const [dateRange, setDateRange] = useState({ start: '', end: '' });
     const [selectedDates, setSelectedDates] = useState([]);
-    const [calendarMonth, setCalendarMonth] = useState(new Date());
     const [step, setStep] = useState(1); // 1: Dates, 2: Config, 3: Allocation
 
     // Faculty Table Filters State
     const [desigFilter, setDesigFilter] = useState('ALL');
     const [deptFilter, setDeptFilter] = useState('ALL');
     const [searchQuery, setSearchQuery] = useState('');
-
-    // Drag-to-select state
-    const [isDragging, setIsDragging] = useState(false);
-    const [dragMode, setDragMode] = useState(null); // 'select' or 'deselect'
 
     // Helper for Designation Filter
     const matchesDesignation = (facultyDesignation, filterKey) => {
@@ -282,79 +280,6 @@ const ExamAllotment = () => {
         return true;
     };
 
-
-    useEffect(() => {
-        if (dateRange.start && dateRange.end) {
-            const start = new Date(dateRange.start);
-            const end = new Date(dateRange.end);
-            if (start <= end) {
-                const dateArray = [];
-                let current = new Date(start);
-                while (current <= end) {
-                    if (current.getDay() !== 0) { // Exclude Sundays by default
-                        dateArray.push(new Date(current).toISOString().split('T')[0]);
-                    }
-                    current.setDate(current.getDate() + 1);
-                }
-                setSelectedDates(dateArray);
-                setCalendarMonth(new Date(start.getFullYear(), start.getMonth(), 1));
-            }
-        }
-    }, [dateRange.start, dateRange.end]);
-
-    const toggleDate = (dateStr) => {
-        if (selectedDates.includes(dateStr)) {
-            setSelectedDates(prev => prev.filter(d => d !== dateStr).sort());
-        } else {
-            setSelectedDates(prev => [...prev, dateStr].sort());
-        }
-    };
-
-    const handleDragSelect = (dateStr, mode) => {
-        setSelectedDates(prev => {
-            if (mode === 'select' && !prev.includes(dateStr)) {
-                return [...prev, dateStr].sort();
-            } else if (mode === 'deselect' && prev.includes(dateStr)) {
-                return prev.filter(d => d !== dateStr).sort();
-            }
-            return prev;
-        });
-    };
-
-    useEffect(() => {
-        const handleGlobalMouseUp = () => {
-            setIsDragging(false);
-            setDragMode(null);
-        };
-        window.addEventListener('mouseup', handleGlobalMouseUp);
-        return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
-    }, []);
-
-    const handleClearAll = () => {
-        setSelectedDates([]);
-    };
-
-    const handleSelectAllMonth = () => {
-        const year = calendarMonth.getFullYear();
-        const month = calendarMonth.getMonth();
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-        const newDates = new Set(selectedDates);
-
-        const today = new Date();
-        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-
-        for (let i = 1; i <= daysInMonth; i++) {
-            const dateObj = new Date(year, month, i);
-            const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
-            const isSunday = dateObj.getDay() === 0;
-            const isPast = dateStr < todayStr;
-
-            if (!isSunday && !isPast) {
-                newDates.add(dateStr);
-            }
-        }
-        setSelectedDates(Array.from(newDates).sort());
-    };
 
     const handleContinue = () => {
         if (selectedDates.length === 0) {
@@ -398,6 +323,9 @@ const ExamAllotment = () => {
         return { profs, nonProfs };
     };
 
+    // Duties each person already did in other exams of this academic year
+    const baseline = yearBaseline(faculty, selectedExam);
+
     return (
         <div className="space-y-10 pb-20 font-sans text-slate-900">
             {/* Header Section */}
@@ -413,147 +341,22 @@ const ExamAllotment = () => {
                 </div>
             </div>
 
+            <ExamBar />
+
             {/* Steps Indicator */}
 
             {/* Step 1: Date Selection */}
-            {step === 1 && (
-                <div className="max-w-xl mx-auto bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden mt-10">
-                    <div className="bg-retro-cream/30 px-8 py-6 border-b-2 border-retro-dark flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-lg bg-retro-blue border-2 border-retro-dark flex items-center justify-center text-white shadow-sm">
-                            <i className="bi bi-calendar-range-fill text-xl"></i>
-                        </div>
-                        <div>
-                            <h3 className="text-xl font-black text-retro-dark uppercase tracking-tight leading-none">
-                                Exam Window
-                            </h3>
-                            <p className="text-xs font-bold text-retro-secondary uppercase tracking-widest mt-1">Select Schedule Range</p>
-                        </div>
-                    </div>
-
-                    <div className="p-8">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                                <label className="text-xs font-black text-retro-dark uppercase tracking-wider pl-1">Start Date</label>
-                                <div className="relative">
-                                    <input type="date" className="w-full px-4 py-3 rounded-lg border-2 border-retro-border bg-retro-white focus:border-retro-blue focus:bg-white focus:shadow-paper focus:translate-y-[-2px] outline-none transition-all font-bold text-retro-dark cursor-pointer hover:bg-retro-cream/20"
-                                        value={dateRange.start}
-                                        onChange={e => setDateRange({ ...dateRange, start: e.target.value })}
-                                    />
-                                    <i className="bi bi-calendar absolute right-4 top-1/2 -translate-y-1/2 text-retro-secondary pointer-events-none"></i>
-                                </div>
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-xs font-black text-retro-dark uppercase tracking-wider pl-1">End Date</label>
-                                <div className="relative">
-                                    <input type="date" className="w-full px-4 py-3 rounded-lg border-2 border-retro-border bg-retro-white focus:border-retro-blue focus:bg-white focus:shadow-paper focus:translate-y-[-2px] outline-none transition-all font-bold text-retro-dark cursor-pointer hover:bg-retro-cream/20"
-                                        value={dateRange.end}
-                                        onChange={e => setDateRange({ ...dateRange, end: e.target.value })}
-                                    />
-                                    <i className="bi bi-calendar-fill absolute right-4 top-1/2 -translate-y-1/2 text-retro-secondary pointer-events-none"></i>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Custom Calendar UI */}
-                        <div className="mt-8 border-2 border-retro-dark rounded-xl overflow-hidden bg-retro-white">
-                            <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-retro-cream border-b-2 border-retro-dark gap-4">
-                                <div className="flex items-center gap-4">
-                                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))} className="w-8 h-8 flex items-center justify-center rounded-lg border-2 border-retro-dark bg-white hover:bg-retro-blue hover:text-white transition-colors">
-                                        <i className="bi bi-chevron-left"></i>
-                                    </button>
-                                    <h4 className="font-black text-retro-dark uppercase tracking-widest text-sm w-32 text-center">
-                                        {calendarMonth.toLocaleString('default', { month: 'long' })} {calendarMonth.getFullYear()}
-                                    </h4>
-                                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))} className="w-8 h-8 flex items-center justify-center rounded-lg border-2 border-retro-dark bg-white hover:bg-retro-blue hover:text-white transition-colors">
-                                        <i className="bi bi-chevron-right"></i>
-                                    </button>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <button onClick={handleSelectAllMonth} className="px-3 py-1.5 text-xs font-black uppercase tracking-wider border-2 border-retro-dark rounded-lg bg-white hover:bg-retro-blue hover:text-white transition-colors shadow-sm active:translate-y-[1px]">
-                                        Select All
-                                    </button>
-                                    <button onClick={handleClearAll} className="px-3 py-1.5 text-xs font-black uppercase tracking-wider border-2 border-retro-dark rounded-lg bg-white hover:bg-red-500 hover:text-white transition-colors shadow-sm active:translate-y-[1px]">
-                                        Clear All
-                                    </button>
-                                </div>
-                            </div>
-                            <div className="p-6">
-                                <div className="grid grid-cols-7 gap-2 mb-2">
-                                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => (
-                                        <div key={day} className="text-center text-xs font-black text-retro-secondary uppercase tracking-wider">{day}</div>
-                                    ))}
-                                </div>
-                                <div className="grid grid-cols-7 gap-2">
-                                    {Array.from({ length: new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() }).map((_, i) => (
-                                        <div key={`empty-${i}`} className="p-2"></div>
-                                    ))}
-                                    {Array.from({ length: new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate() }).map((_, i) => {
-                                        const dateObj = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), i + 1);
-                                        // Handle timezone offsets by constructing YYYY-MM-DD manually
-                                        const year = dateObj.getFullYear();
-                                        const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-                                        const day = String(dateObj.getDate()).padStart(2, '0');
-                                        const dateStr = `${year}-${month}-${day}`;
-
-                                        const isSelected = selectedDates.includes(dateStr);
-                                        const isSunday = dateObj.getDay() === 0;
-
-                                        const today = new Date();
-                                        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-                                        const isPast = dateStr < todayStr;
-
-                                        if (isPast) {
-                                            return <div key={dateStr} className="h-10 w-full rounded-lg border-2 border-retro-border/30 bg-gray-50 flex items-center justify-center text-gray-300 font-bold text-sm cursor-not-allowed select-none">{i + 1}</div>;
-                                        }
-
-                                        return (
-                                            <button
-                                                key={dateStr}
-                                                onMouseDown={() => {
-                                                    if (isSunday || isPast) return;
-                                                    setIsDragging(true);
-                                                    const willSelect = !selectedDates.includes(dateStr);
-                                                    setDragMode(willSelect ? 'select' : 'deselect');
-                                                    handleDragSelect(dateStr, willSelect ? 'select' : 'deselect');
-                                                }}
-                                                onMouseEnter={() => {
-                                                    if (isDragging && !isSunday && !isPast) {
-                                                        handleDragSelect(dateStr, dragMode);
-                                                    }
-                                                }}
-                                                className={`h-10 w-full rounded-lg font-bold text-sm transition-all border-2 ${isSelected
-                                                        ? 'bg-retro-blue text-white border-retro-dark shadow-sm hover:bg-blue-600'
-                                                        : isSunday
-                                                            ? 'bg-red-50 text-red-300 border-red-100 opacity-50 cursor-not-allowed hover:bg-red-50'
-                                                            : 'bg-retro-white text-retro-dark border-retro-border hover:border-retro-blue hover:text-retro-blue'
-                                                    }`}
-                                            >
-                                                {i + 1}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                            <div className="px-6 py-4 bg-retro-cream/50 border-t-2 border-retro-dark flex justify-between items-center text-xs font-bold text-retro-secondary uppercase tracking-widest select-none">
-                                <span>Selected: {selectedDates.length} Days</span>
-                                <span>Click & Drag to select multiple</span>
-                            </div>
-                        </div>
-
-                        <div className="mt-8 pt-6 border-t-2 border-retro-border/50">
-                            <button
-                                className="w-full bg-retro-dark hover:bg-retro-blue text-white py-4 rounded-xl font-black text-sm uppercase tracking-widest shadow-paper hover:translate-y-[-2px] active:translate-y-[0px] active:shadow-sm transition-all flex items-center justify-center gap-3 border-2 border-retro-dark group"
-                                onClick={handleContinue}
-                            >
-                                Continue
-                            </button>
-                        </div>
-                    </div>
-                </div>
+            {selectedExam && step === 1 && (
+                <ExamCalendar
+                    selectedDates={selectedDates}
+                    onChange={setSelectedDates}
+                    onContinue={handleContinue}
+                    readOnly={isReadOnly}
+                />
             )}
 
             {/* Step 2: Session Configuration */}
-            {step >= 2 && (
+            {selectedExam && step >= 2 && (
                 <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                     <div className="flex flex-col sm:flex-row justify-between items-center bg-retro-white p-5 rounded-xl border-2 border-retro-dark shadow-paper sticky top-20 z-20 backdrop-blur-md">
                         <div>
@@ -566,7 +369,7 @@ const ExamAllotment = () => {
                                     Back
                                 </button>
                             )}
-                            {step === 2 && (
+                            {step === 2 && !isReadOnly && (
                                 <button className="px-6 py-3 rounded-lg font-black text-white bg-retro-blue hover:bg-retro-blue/90 shadow-paper hover:translate-y-[-2px] active:translate-y-[0px] transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2" onClick={() => setStep(3)}>
                                     Allocate <i className="bi bi-lightning-charge-fill"></i>
                                 </button>
@@ -644,7 +447,7 @@ const ExamAllotment = () => {
             )}
 
             {/* Step 3: Allocation Table */}
-            {step === 3 && (
+            {selectedExam && step === 3 && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                     <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark p-6 flex flex-col md:flex-row justify-between items-center gap-6">
                         <div className="flex items-center gap-4">
@@ -652,7 +455,7 @@ const ExamAllotment = () => {
                                 <h4 className="font-black text-retro-dark text-lg uppercase tracking-tight">Allocate duties for {dates.length} days</h4>
                             </div>
                         </div>
-                        <div className="flex gap-3">
+                        {!isReadOnly && <div className="flex gap-3">
                             <button className="bg-retro-dark hover:bg-retro-blue text-white px-8 py-3 rounded-lg font-black shadow-paper active:translate-y-[0px] hover:translate-y-[-2px] transition-all flex items-center gap-2 border-2 border-retro-dark uppercase tracking-wider text-xs" onClick={handleAllocate} disabled={dates.length === 0}>
                                 Allocate
                             </button>
@@ -663,7 +466,7 @@ const ExamAllotment = () => {
                             >
                                 Confirm Allotment
                             </button>
-                        </div>
+                        </div>}
                     </div>
 
                     {/* Quick Actions */}
@@ -784,7 +587,8 @@ const ExamAllotment = () => {
                                     <tr>
                                         <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-retro-border/60 border-b border-retro-secondary">Faculty Member</th>
                                         <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-retro-border/60 border-b border-retro-secondary">Department</th>
-                                        <th className="px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white bg-retro-blue border-b border-retro-blue w-24">Total</th>
+                                        <th className="px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white bg-retro-blue border-b border-retro-blue w-24">This Exam</th>
+                                        <th className="px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white bg-retro-dark border-b border-retro-secondary w-24" title="All exams of this academic year, including this one">Year {selectedExam?.academicYear}</th>
                                         {dates.map(date => (
                                             <th key={date} colSpan="2" className="text-center px-2 py-2 border-l border-retro-secondary/50 bg-retro-secondary/20">
                                                 <div className="flex flex-col">
@@ -794,7 +598,7 @@ const ExamAllotment = () => {
                                         ))}
                                     </tr>
                                     <tr>
-                                        <th colSpan="3" className="bg-retro-dark h-1"></th>
+                                        <th colSpan="4" className="bg-retro-dark h-1"></th>
                                         {dates.map(date => (
                                             <React.Fragment key={date}>
                                                 <th className="px-1 py-1.5 text-[8px] text-center uppercase font-black text-retro-cream bg-retro-dark border-l border-retro-secondary/30">AM</th>
@@ -886,6 +690,22 @@ const ExamAllotment = () => {
                                                             );
                                                         })()}
                                                     </td>
+                                                    <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                                                        {(() => {
+                                                            let count = baseline[prof._id] || 0;
+                                                            Object.values(allocations).forEach(day => {
+                                                                ['morning', 'afternoon'].forEach(sess => {
+                                                                    if (day[sess]?.deputies?.some(p => p._id === prof._id)) count++;
+                                                                    if (day[sess]?.invigilators?.some(p => p._id === prof._id)) count++;
+                                                                });
+                                                            });
+                                                            return (
+                                                                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg font-black text-sm border-2 border-retro-dark/20 bg-retro-cream text-retro-dark">
+                                                                    {count}
+                                                                </span>
+                                                            );
+                                                        })()}
+                                                    </td>
                                                     {dates.map(date => (
                                                         <React.Fragment key={date}>
                                                             <DutyCell
@@ -922,6 +742,7 @@ const ExamAllotment = () => {
                                                 </span>
                                             </div>
                                         </td>
+                                        <td className="p-4"></td>
                                         {dates.map(date => (
                                             <React.Fragment key={date}>
                                                 <td className="p-3 text-center border-l border-retro-border">
@@ -999,6 +820,12 @@ const DutyCell = ({ session, allocated }) => {
             )}
         </td>
     );
+};
+
+// Remount the page whenever the selected exam changes, so nothing carries over between exams
+const ExamAllotment = () => {
+    const { selectedExam } = useContext(ExamContext);
+    return <ExamAllotmentPage key={selectedExam?._id || 'none'} />;
 };
 
 export default ExamAllotment;

@@ -3,13 +3,19 @@ const SessionConfig = require('../models/SessionConfig'); // Keeping for legacy 
 const AllocationDetail = require('../models/AllocationDetail'); // Keeping for legacy reference or cleanup
 
 const Faculty = require('../models/Faculty');
+const Exam = require('../models/Exam');
 const { debug } = require('../utils/logger');
+const { resolveExam, currentAcademicYear } = require('../utils/examHelper');
 
-// Helper to sync duties to Faculty profiles
+// Helper to sync duties to Faculty profiles.
+// duties: every duty in every exam, tagged with its exam.
+// totalAllotments: duties in the current academic year (all exams of that year).
 const syncFacultyDuties = async () => {
     try {
         const allSessions = await SessionData.find().lean();
         const allFaculty = await Faculty.find().lean();
+        const exams = Object.fromEntries((await Exam.find().lean()).map(e => [String(e._id), e]));
+        const countedYear = await currentAcademicYear();
 
         // Normalizer
         const normalize = (s) => (s || '').replace(/^dr\.|^prof\./i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -34,6 +40,7 @@ const syncFacultyDuties = async () => {
 
         allSessions.forEach(doc => {
             const { date, session, data } = doc;
+            const exam = exams[String(doc.examId)] || {};
 
             const processPerson = (person, role) => {
                 if (!person.name && !person.initials) return;
@@ -51,9 +58,14 @@ const syncFacultyDuties = async () => {
                         session,
                         room: (person.room && person.room.trim() !== '') ? person.room.trim() : 'Unassigned',
                         role,
-                        designation: person.designation || person.dept || ''
+                        designation: person.designation || person.dept || '',
+                        examId: exam._id ? String(exam._id) : '',
+                        examName: exam.name || '',
+                        academicYear: exam.academicYear || ''
                     });
-                    facultyUpdates[fid].count++;
+                    if (exam.academicYear && exam.academicYear === countedYear) {
+                        facultyUpdates[fid].count++;
+                    }
                 }
             };
 
@@ -104,12 +116,21 @@ exports.saveAllocations = async (req, res) => {
             }
         }
 
+        // Allotments are saved into the selected exam, which must still be active
+        const exam = await resolveExam(req);
+        if (!exam) {
+            return res.status(400).json({ msg: 'Create an exam first (Allotment page, New exam).' });
+        }
+        if (exam.status !== 'active') {
+            return res.status(403).json({ msg: `${exam.name} is archived and read-only.` });
+        }
+
         debug('Saving sessions for dates:', Object.keys(sessionData).length);
 
         const ops = [];
-        
+
         // Fetch existing data to preserve rooms if they exist
-        const existingSessions = await SessionData.find().lean();
+        const existingSessions = await SessionData.find({ examId: exam._id }).lean();
         const existingDataMap = {};
         existingSessions.forEach(doc => {
             if (!existingDataMap[doc.date]) existingDataMap[doc.date] = {};
@@ -146,9 +167,10 @@ exports.saveAllocations = async (req, res) => {
 
                 ops.push({
                     updateOne: {
-                        filter: { date, session },
+                        filter: { examId: exam._id, date, session },
                         update: {
                             $set: {
+                                examId: exam._id,
                                 date,
                                 session,
                                 data
@@ -167,7 +189,7 @@ exports.saveAllocations = async (req, res) => {
         // Trigger Sync
         await syncFacultyDuties();
 
-        res.json({ msg: 'Allocations saved successfully (Document Mode)', stats: { sessions: ops.length } });
+        res.json({ msg: 'Allocations saved successfully (Document Mode)', stats: { sessions: ops.length }, examId: exam._id });
 
     } catch (err) {
         console.error('SessionData Save Error:', err);
@@ -182,7 +204,10 @@ exports.getAllAllocations = async (req, res) => {
     try {
         // Fetch all faculty from DB without field projection so Phone/mobile/contact properties are not stripped
         const facultyList = await require('../models/Faculty').find().lean();
-        const docs = await SessionData.find().lean();
+        // Only the selected exam (?examId=), or the active exam
+        const exam = await resolveExam(req);
+        if (!exam) return res.json({});
+        const docs = await SessionData.find({ examId: exam._id }).lean();
 
 
         const extractPhoneVal = (f) => f.Phone || f.phone || f.mobile || f.Mobile || f.contact || f.Contact || f.phone_no || f.mobile_no || '';
@@ -262,9 +287,9 @@ exports.getAllAllocations = async (req, res) => {
     }
 };
 
-// @desc    Clear all allocations
+// @desc    Clear the active exam's allocations (other exams are kept)
 // @route   DELETE /api/allocations
-// @access  Public
+// @access  Private/Admin
 exports.clearAllocations = async (req, res) => {
     try {
         const { password } = req.body;
@@ -280,15 +305,20 @@ exports.clearAllocations = async (req, res) => {
             return res.status(401).json({ msg: 'Invalid Password. Deletion failed.' });
         }
 
-        await SessionData.deleteMany({});
-        // Also clear legacy collections to be clean
+        const exam = await Exam.findOne({ status: 'active' }).lean();
+        if (!exam) {
+            return res.status(400).json({ msg: 'There is no active exam to clear.' });
+        }
+
+        const result = await SessionData.deleteMany({ examId: exam._id });
+        // Legacy collections are no longer used
         await AllocationDetail.deleteMany({});
         await SessionConfig.deleteMany({});
 
-        // Clear Faculty Duties
-        await Faculty.updateMany({}, { $set: { duties: [], totalAllotments: 0 } });
+        // Recount duties so the other exams of the year still count
+        await syncFacultyDuties();
 
-        res.json({ msg: 'Database cleared successfully (All Sessions Removed)' });
+        res.json({ msg: `Cleared ${result.deletedCount} sessions of ${exam.name}. Other exams are kept.` });
     } catch (err) {
         console.error(err.message);
         res.status(500).send('Server Error');

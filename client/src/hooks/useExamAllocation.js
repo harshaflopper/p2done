@@ -17,9 +17,11 @@ const useExamAllocation = (facultyList) => {
         return [...am, ...pm].some(p => p._id === profId);
     };
 
-    const startAllocation = (config, currentFacultyList) => {
+    // yearBaseline: { facultyId: duties already done in other exams of this academic year }.
+    // Each person starts from that count, so fairness carries across the whole year.
+    const startAllocation = (config, currentFacultyList, yearBaseline = {}) => {
         // Deep copy faculty list to track local state (totalAllotments) during this run
-        let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: 0 }));
+        let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: yearBaseline[f._id] || 0 }));
         let newAllocations = {};
         const sortedDates = Object.keys(config).sort();
 

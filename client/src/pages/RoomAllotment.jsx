@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import { parseSessionData } from '../utils/documentParser';
 import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF } from '../utils/exportUtils';
 import EditSessionModal from '../components/EditSessionModal';
 import SMSNotificationModal from '../components/SMSNotificationModal';
+import ExamBar from '../components/ExamBar';
+import ExamContext from '../context/ExamContext';
 
 const ROOM_LIST = [
     'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
@@ -85,7 +87,10 @@ const performAllocation = (data) => {
     return newSessionData;
 };
 
-const RoomAllotment = () => {
+const RoomAllotmentPage = () => {
+    const { selectedExam, isReadOnly } = useContext(ExamContext);
+    // Allotments are loaded from and saved to the selected exam
+    const examParams = selectedExam ? { params: { examId: selectedExam._id } } : {};
     const [sessionData, setSessionData] = useState({});
     const [status, setStatus] = useState('');
     const [isManualMode, setIsManualMode] = useState(false); // Track if user is manually editing
@@ -94,7 +99,7 @@ const RoomAllotment = () => {
 
     const handleSaveEditedData = async (updatedData) => {
         try {
-            await axios.post('/api/allocations', { ...updatedData, password: 'AUTO_SAVE_BYPASS' });
+            await axios.post('/api/allocations', { ...updatedData, password: 'AUTO_SAVE_BYPASS' }, examParams);
             setSessionData(updatedData);
             setIsManualMode(false);
             alert("Session edits & faculty duty swaps saved successfully!");
@@ -141,7 +146,7 @@ const RoomAllotment = () => {
 
     const handleLoadFromDB = async (isAutoLoad = false) => {
         try {
-            const res = await axios.get('/api/allocations');
+            const res = await axios.get('/api/allocations', examParams);
             const data = res.data;
             if (!data || typeof data !== 'object' || Object.keys(data).length === 0) {
                 // If DB is empty, default to manual mode false (or true? doesn't matter as data is empty)
@@ -168,7 +173,8 @@ const RoomAllotment = () => {
             // AUTO-ALLOCATION LOGIC
             const hasAssignments = checkIfAllocated(validData);
 
-            if (!hasAssignments) {
+            // Archived exams are only viewed, never auto-allocated or saved
+            if (!hasAssignments && !isReadOnly) {
                 console.log('Fresh data detected (no rooms assigned). Auto-Allocating...');
                 const allocatedData = performAllocation(validData);
                 setSessionData(allocatedData);
@@ -177,7 +183,7 @@ const RoomAllotment = () => {
                 // Auto-Save
                 try {
                     console.log('Auto-Saving allocated data...');
-                    await axios.post('/api/allocations', { ...allocatedData, password: 'AUTO_SAVE_BYPASS' });
+                    await axios.post('/api/allocations', { ...allocatedData, password: 'AUTO_SAVE_BYPASS' }, examParams);
                     setStatus(`Loaded, Auto-Allocated & Saved for ${Object.keys(allocatedData).length} dates.`);
                     setIsManualMode(false); // Success! Disable buttons.
                 } catch (saveErr) {
@@ -199,7 +205,7 @@ const RoomAllotment = () => {
     };
 
     useEffect(() => {
-        handleLoadFromDB(true); // Auto-load on mount, with safety checks
+        if (selectedExam) handleLoadFromDB(true); // Auto-load on mount, with safety checks
     }, []);
 
     useEffect(() => {
@@ -244,7 +250,7 @@ const RoomAllotment = () => {
         }
 
         try {
-            const res = await axios.post('/api/allocations', { ...sessionData, password: pin });
+            const res = await axios.post('/api/allocations', { ...sessionData, password: pin }, examParams);
             alert(`Allocations saved! Stats: ${JSON.stringify(res.data.stats)}`);
             // Disable buttons after successful manual save
             setIsManualMode(false);
@@ -291,10 +297,12 @@ const RoomAllotment = () => {
                 </div>
             </div>
 
+            <ExamBar />
+
             <div className="max-w-xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                 {/* Upload Card */}
                 <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden">
-                    {Object.keys(sessionData).length === 0 && (
+                    {Object.keys(sessionData).length === 0 && !isReadOnly && selectedExam && (
                         <div className="p-6 text-center">
                             <h3 className="text-xl font-black text-retro-dark mb-1 uppercase tracking-tight">Upload document file</h3>
                             <p className="text-retro-secondary mb-6 max-w-sm mx-auto font-bold text-xs uppercase tracking-wide">Drag & Drop HTML/DOC file to load session data</p>
@@ -363,7 +371,8 @@ const RoomAllotment = () => {
                         <button
                             className="bg-[#1e3a8a] hover:bg-blue-900 text-white px-6 py-3 rounded-lg font-black shadow-paper active:translate-y-[0px] hover:translate-y-[-2px] transition-all flex items-center gap-2 border-2 border-retro-dark uppercase tracking-wider text-xs disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none disabled:translate-y-0"
                             onClick={() => setIsSMSModalOpen(true)}
-                            disabled={Object.keys(sessionData).length === 0}
+                            disabled={Object.keys(sessionData).length === 0 || isReadOnly}
+                            title={isReadOnly ? 'SMS is only for the active exam' : undefined}
                         >
                             <i className="bi bi-chat-text-fill text-sm"></i> SMS Controller
                         </button>
@@ -425,13 +434,13 @@ const RoomAllotment = () => {
                                                     >
                                                         <i className="bi bi-file-pdf-fill"></i>
                                                     </button>
-                                                    <button
+                                                    {!isReadOnly && <button
                                                         onClick={() => setEditingSession({ date, session })}
                                                         className="px-2 py-1.5 text-purple-600 hover:bg-purple-600 hover:text-white transition-colors"
                                                         title="Edit Session & Swap Faculty"
                                                     >
                                                         <i className="bi bi-pencil-square"></i>
-                                                    </button>
+                                                    </button>}
                                                 </div>
                                             ))}
                                         </div>
@@ -505,6 +514,12 @@ const RoomAllotment = () => {
             />
         </div>
     );
+};
+
+// Remount the page whenever the selected exam changes, so nothing carries over between exams
+const RoomAllotment = () => {
+    const { selectedExam } = useContext(ExamContext);
+    return <RoomAllotmentPage key={selectedExam?._id || 'none'} />;
 };
 
 export default RoomAllotment;

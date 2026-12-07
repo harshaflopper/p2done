@@ -1,11 +1,13 @@
 import React, { useContext, useState } from 'react';
 import axios from 'axios';
 import AuthContext from '../context/AuthContext';
+import ExamContext from '../context/ExamContext';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 import StatusModal from '../components/StatusModal';
 
 const Settings = () => {
     const { logout } = useContext(AuthContext);
+    const { activeExam, refresh: refreshExams } = useContext(ExamContext);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [loading, setLoading] = useState(false);
 
@@ -26,6 +28,7 @@ const Settings = () => {
                 data: { password } // Send password in body
             });
             setIsDeleteModalOpen(false); // Close delete modal
+            refreshExams();
 
             // Show Success Modal
             setStatusModal({
@@ -88,9 +91,11 @@ const Settings = () => {
                     <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden divide-y-2 divide-retro-dark/5">
                         <div className="p-4 flex items-center justify-between gap-4">
                             <div>
-                                <h3 className="text-sm font-black text-retro-dark">Reset Allocation Data</h3>
+                                <h3 className="text-sm font-black text-retro-dark">Reset Current Exam</h3>
                                 <p className="text-[10px] font-bold text-retro-secondary leading-relaxed mt-0.5 max-w-sm">
-                                    Permanently delete all exam duties and records. Irreversible.
+                                    {activeExam
+                                        ? `Permanently delete the allotments of ${activeExam.name}. Other exams are kept. Irreversible.`
+                                        : 'There is no active exam.'}
                                 </p>
                             </div>
                             <button
@@ -171,6 +176,9 @@ const Settings = () => {
                 onClose={() => setIsDeleteModalOpen(false)}
                 onConfirm={handleClearDB}
                 loading={loading}
+                message={activeExam
+                    ? `This permanently deletes all saved allotments of ${activeExam.name}. Other exams and their duty counts are kept. This cannot be undone.`
+                    : null}
             />
 
             {/* Status Modal (Success/Error) */}
