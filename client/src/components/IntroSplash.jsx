@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 
-const STORAGE_KEY = 'introShown';
-const SHOW_MS = 1300;
-const FADE_MS = 400;
+const STORAGE_KEY = 'esitIntroShown';
+const SHOW_MS = 2500;   // intro plays, then
+const FADE_MS = 450;    // fades out: under 3 seconds in all
+const WAIT_MS = 700;    // longest wait for the logo pictures before starting anyway
+
+const LETTERS = ['e', 's', 'i', 't'];
+const LAYERS = [...LETTERS, 'owl', 'tag', 'letters'].map(n => `/brand/esit-intro-${n}.png`);
 
 // Shown once per browser session; skipped when the device asks for reduced motion
 const shouldShow = () => {
@@ -14,23 +18,45 @@ const shouldShow = () => {
     }
 };
 
+// ESIT opening: the letters rise in one by one, the owl drops onto the T,
+// its clock and check eyes light up, a shine runs over ESIT and the tagline opens.
 const IntroSplash = () => {
     const [visible, setVisible] = useState(shouldShow);
+    const [ready, setReady] = useState(false);
     const [leaving, setLeaving] = useState(false);
 
+    // Load the logo pictures first so the animation never plays on empty space
     useEffect(() => {
         if (!visible) return;
         try {
             sessionStorage.setItem(STORAGE_KEY, '1');
         } catch {
-            // Storage unavailable: the splash just shows again next time
+            // Storage unavailable: the intro just shows again next time
         }
+        let left = LAYERS.length;
+        const done = () => setReady(true);
+        const fallback = setTimeout(done, WAIT_MS);
+        LAYERS.forEach(src => {
+            const img = new Image();
+            img.onload = img.onerror = () => { if (--left === 0) done(); };
+            img.src = src;
+        });
+        return () => clearTimeout(fallback);
+    }, [visible]);
+
+    useEffect(() => {
+        if (!ready) return;
         const leaveTimer = setTimeout(() => setLeaving(true), SHOW_MS);
         const hideTimer = setTimeout(() => setVisible(false), SHOW_MS + FADE_MS);
         return () => {
             clearTimeout(leaveTimer);
             clearTimeout(hideTimer);
         };
+    }, [ready]);
+
+    // index.html darkens the page while the intro loads; undo that once it is gone
+    useEffect(() => {
+        if (!visible) document.documentElement.style.background = '';
     }, [visible]);
 
     const skip = () => {
@@ -44,33 +70,47 @@ const IntroSplash = () => {
         <div
             onClick={skip}
             role="presentation"
-            className={`fixed inset-0 z-[300] flex items-center justify-center bg-[#66AB96] cursor-pointer transition-all duration-[400ms] ease-in ${leaving ? 'opacity-0 -translate-y-6' : 'opacity-100'}`}
+            aria-label="ESIT, Exams of SIT"
+            className={`esit-splash fixed inset-0 z-[300] flex items-center justify-center cursor-pointer overflow-hidden ${leaving ? 'esit-leaving' : ''}`}
         >
-            {/* Graph-paper grid, as in the main layout */}
-            <div
-                className="absolute inset-0 pointer-events-none opacity-[0.1]"
-                style={{
-                    backgroundImage: 'linear-gradient(to right, #FFFFFF 1px, transparent 1px), linear-gradient(to bottom, #FFFFFF 1px, transparent 1px)',
-                    backgroundSize: '40px 40px'
-                }}
-            ></div>
+            {/* Faint graph-paper grid */}
+            <div className="esit-grid absolute inset-0 pointer-events-none"></div>
 
-            <div className="relative flex flex-col items-center text-center px-6">
-                <div className="intro-rise w-28 h-28 rounded-2xl bg-retro-white border-2 border-retro-dark shadow-paper flex items-center justify-center mb-6">
-                    <img src="/sit-logo.png" alt="Siddaganga Institute of Technology" className="w-20 h-20 object-contain" />
-                </div>
-                <div className="intro-rise-delay">
-                    <h1 className="text-2xl md:text-3xl font-black text-retro-dark uppercase tracking-tight leading-tight">
-                        Siddaganga Institute of Technology
-                    </h1>
-                    <p className="text-xs md:text-sm font-black text-retro-dark/70 uppercase tracking-[0.3em] mt-2">
-                        Faculty Exam Allotment System
-                    </p>
-                    <div className="mt-6 mx-auto w-48 h-1.5 rounded-full bg-retro-dark/15 overflow-hidden">
-                        <div className="intro-bar h-full bg-retro-dark rounded-full"></div>
+            {ready && (
+                <div className="relative flex flex-col items-center px-6">
+                    {/* Soft violet glow behind the logo */}
+                    <div className="esit-bloom absolute left-1/2 top-[42%] w-[520px] h-[520px] max-w-[110vw] max-h-[110vw] rounded-full pointer-events-none"></div>
+
+                    <div className="esit-stage relative w-[min(80vw,440px)] aspect-[1050/818]">
+                        {LETTERS.map((l, i) => (
+                            <img key={l} src={`/brand/esit-intro-${l}.png`} alt="" draggable="false"
+                                className={`esit-layer esit-letter ${l === 't' ? 'esit-t' : ''}`}
+                                style={{ animationDelay: l === 't' ? `${0.05 + i * 0.12}s, 1.2s` : `${0.05 + i * 0.12}s` }} />
+                        ))}
+
+                        {/* Shine over the letters only */}
+                        <div className="esit-layer esit-shine"></div>
+
+                        <img src="/brand/esit-intro-owl.png" alt="" draggable="false" className="esit-layer esit-owl" />
+
+                        {/* Clock and check eyes light up */}
+                        <span className="esit-eye" style={{ left: '73.6%' }}></span>
+                        <span className="esit-eye" style={{ left: '86.4%', animationDelay: '1.4s' }}></span>
+
+                        <img src="/brand/esit-intro-tag.png" alt="Exams of SIT" draggable="false" className="esit-layer esit-tag" />
+                    </div>
+
+                    <div className="esit-college mt-6 flex items-center gap-3">
+                        <span className="w-11 h-11 rounded-full bg-white/95 flex items-center justify-center shadow-[0_0_14px_rgba(196,181,253,0.35)]"><img src="/sit-logo.png" alt="" className="w-9 h-9 object-contain" /></span>
+                        <div className="text-left leading-tight">
+                            <div className="text-[11px] md:text-xs font-black uppercase tracking-wider text-[#EDE9FE]">Siddaganga Institute of Technology</div>
+                            <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#C4B5FD]/70">Tumakuru</div>
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
+
+            {ready && <div className="esit-progress absolute bottom-0 left-0 h-1"></div>}
         </div>
     );
 };

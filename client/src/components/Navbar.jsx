@@ -23,11 +23,15 @@ const Navbar = () => {
         <nav className="h-20 px-8 flex items-center justify-between bg-[#66AB96] backdrop-blur-md border-b-2 border-retro-dark sticky top-0 z-50">
 
             {/* 1. Brand */}
-            <div className="flex items-center gap-4">
-                <img src="/sit-logo.png" alt="Siddaganga Institute of Technology" className="w-12 h-12 object-contain filter drop-shadow-sm" />
-
-                <div>
-                    <h1 className="text-lg font-black text-retro-dark tracking-tight leading-tight uppercase max-w-[200px] md:max-w-none">Siddaganga Institute of Technology</h1>
+            <div className="flex items-center gap-3 shrink-0">
+                <div className="h-14 px-2.5 rounded-xl bg-retro-white border-2 border-retro-dark shadow-paper flex items-center" title="ESIT, Exams of SIT">
+                    <img src="/brand/esit-wordmark.png" alt="ESIT" className="h-11 w-auto object-contain" />
+                </div>
+                <div className="w-0.5 h-10 bg-retro-dark/20 rounded-full"></div>
+                <img src="/sit-logo.png" alt="Siddaganga Institute of Technology" className="w-11 h-11 object-contain filter drop-shadow-sm" />
+                <div className="hidden lg:block leading-tight">
+                    <h1 className="text-xs font-black text-retro-dark tracking-tight uppercase">Siddaganga Institute<br />of Technology</h1>
+                    <p className="text-[10px] font-bold text-retro-dark/60 uppercase tracking-[0.2em]">Exams of SIT</p>
                 </div>
             </div>
 

@@ -30,9 +30,18 @@ const Login = () => {
         <div className="min-h-screen flex items-center justify-center bg-[#66AB96]">
             <div className="bg-retro-white p-8 rounded-xl shadow-paper border-2 border-retro-dark w-full max-w-md animate-in fade-in zoom-in duration-300">
                 <div className="text-center mb-8">
-                    <img src="/sit-logo.png" alt="SIT Logo" className="w-16 h-16 mx-auto mb-4 object-contain" />
-                    <h2 className="text-2xl font-black text-retro-dark uppercase tracking-tight">Access Control</h2>
-                    <p className="text-retro-secondary text-xs font-bold uppercase tracking-widest mt-1">Authorized Personnel Only</p>
+                    <img src="/brand/esit-logo.png" alt="ESIT, Exams of SIT" className="w-56 mx-auto object-contain" />
+                    <div className="mt-5 flex items-center justify-center gap-2.5">
+                        <img src="/sit-logo.png" alt="" className="w-8 h-8 object-contain" />
+                        <div className="text-left leading-tight">
+                            <div className="text-[11px] font-black uppercase tracking-wider text-retro-dark">Siddaganga Institute of Technology</div>
+                            <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-retro-secondary">Tumakuru</div>
+                        </div>
+                    </div>
+                    <div className="mt-6 pt-5 border-t-2 border-retro-dark/10">
+                        <h2 className="text-xl font-black text-retro-dark uppercase tracking-tight">Access Control</h2>
+                        <p className="text-retro-secondary text-xs font-bold uppercase tracking-widest mt-1">Authorized Personnel Only</p>
+                    </div>
                 </div>
 
                 {error && (
