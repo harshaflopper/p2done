@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
 const STORAGE_KEY = 'esitIntroShown';
-const SHOW_MS = 2500;   // intro plays, then
-const FADE_MS = 450;    // fades out: under 3 seconds in all
+const SHOW_MS = 4500;   // intro plays, then
+const FADE_MS = 450;    // fades out: about 5 seconds in all
 const WAIT_MS = 700;    // longest wait for the logo pictures before starting anyway
 
 const LETTERS = ['e', 's', 'i', 't'];
@@ -101,16 +101,18 @@ const IntroSplash = () => {
                     </div>
 
                     <div className="esit-college mt-6 flex items-center gap-3">
-                        <span className="w-11 h-11 rounded-full bg-white/95 flex items-center justify-center shadow-[0_0_14px_rgba(196,181,253,0.35)]"><img src="/sit-logo.png" alt="" className="w-9 h-9 object-contain" /></span>
+                        <span className="w-11 h-11 rounded-full bg-white/95 flex items-center justify-center shadow-[0_0_12px_rgba(255,255,255,0.15)]"><img src="/sit-logo.png" alt="" className="w-9 h-9 object-contain" /></span>
                         <div className="text-left leading-tight">
-                            <div className="text-[11px] md:text-xs font-black uppercase tracking-wider text-[#EDE9FE]">Siddaganga Institute of Technology</div>
-                            <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#C4B5FD]/70">Tumakuru</div>
+                            <div className="text-[11px] md:text-xs font-black uppercase tracking-wider text-white/90">Siddaganga Institute of Technology</div>
+                            <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-white/50">Tumakuru</div>
                         </div>
+                    </div>
+
+                    <div style={{ animation: "esitFadeUp 0.4s ease-out 0.2s both" }} className="mt-7 w-40 h-[2px] rounded-full bg-white/10 overflow-hidden">
+                        <div className="esit-progress h-full w-full bg-white/70 rounded-full"></div>
                     </div>
                 </div>
             )}
-
-            {ready && <div className="esit-progress absolute bottom-0 left-0 h-1"></div>}
         </div>
     );
 };
