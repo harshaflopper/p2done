@@ -31,7 +31,7 @@ const Navbar = () => {
                 <img src="/sit-logo.png" alt="Siddaganga Institute of Technology" className="w-11 h-11 object-contain filter drop-shadow-sm" />
                 <div className="hidden lg:block leading-tight">
                     <h1 className="text-xs font-black text-retro-dark tracking-tight uppercase">Siddaganga Institute<br />of Technology</h1>
-                    <p className="text-[10px] font-bold text-retro-dark/60 uppercase tracking-[0.2em]">Exams of SIT</p>
+                    <p className="text-[10px] font-bold text-retro-dark/60 uppercase tracking-[0.2em]">Tumakuru</p>
                 </div>
             </div>
 
