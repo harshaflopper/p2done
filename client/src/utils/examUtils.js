@@ -1,31 +1,26 @@
-// Exam types and academic years, shared by the exam bar and New exam dialog
+// Helpers for academic years and exams
 
-export const EXAM_TYPES = [
-    { value: 'odd_sem_end', label: 'Odd sem end' },
-    { value: 'even_sem_end', label: 'Even sem end' },
-    { value: 'summer_sem_end', label: 'Summer sem end' },
-    { value: 'university', label: 'University exam' }
-];
+// Names offered while typing a new exam's name (anything else can be typed too)
+export const EXAM_NAME_SUGGESTIONS = ['Odd sem end', 'Even sem end', 'Summer sem end'];
 
-export const examTypeLabel = (value) => EXAM_TYPES.find(t => t.value === value)?.label || value;
-
-// '2026-27' style label for an academic year starting in startYear
-export const academicYearLabel = (startYear) => `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
-
-// Years offered in the New exam dialog: the one before, the likely current one, and the next
-export const academicYearOptions = (today = new Date()) => {
-    const y = today.getFullYear();
-    return [y - 1, y, y + 1].map(academicYearLabel);
+export const STATUS_LABELS = {
+    planned: 'Planned',
+    in_progress: 'In progress',
+    completed: 'Completed'
 };
 
-// Best guess for a new exam when there is no earlier exam to copy the year from:
-// from June the academic year that starts this calendar year, before June the previous one
-export const guessAcademicYear = (today = new Date()) =>
-    academicYearLabel(today.getMonth() >= 5 ? today.getFullYear() : today.getFullYear() - 1);
+export const STATUS_STYLES = {
+    planned: 'bg-amber-50 text-amber-800 border-amber-400',
+    in_progress: 'bg-retro-blue/15 text-retro-dark border-retro-blue',
+    completed: 'bg-slate-100 text-slate-600 border-slate-300'
+};
 
-// Default name like "Odd sem end, Dec 2026"
-export const defaultExamName = (type, today = new Date()) =>
-    `${examTypeLabel(type)}, ${today.toLocaleString('en-GB', { month: 'short' })} ${today.getFullYear()}`;
+const formatShort = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+// "1 Dec to 20 Dec" or "No dates yet"
+export const examDateRange = (exam) => (exam?.firstDate
+    ? (exam.firstDate === exam.lastDate ? formatShort(exam.firstDate) : `${formatShort(exam.firstDate)} to ${formatShort(exam.lastDate)}`)
+    : 'No dates yet');
 
 // Duties a faculty member already did in other exams of the same academic year:
 // { facultyId: count }. Used so fairness carries across the whole year.

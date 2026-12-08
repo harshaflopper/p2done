@@ -2,70 +2,104 @@ import React, { createContext, useState, useEffect, useContext, useCallback } fr
 import axios from 'axios';
 import AuthContext from './AuthContext';
 
-// Which exam the Allotment and Reports pages work on. The active exam is
-// editable; archived exams can be viewed and downloaded but not changed.
+// The academic year and exam the user is working on. Chosen on the Home page or
+// from the exam pill in the navbar, and remembered in this browser.
+// Completed exams (last date passed) are read-only unless an admin unlocks them.
 const ExamContext = createContext();
+
+const STORAGE_EXAM = 'selectedExamId';
+const STORAGE_YEAR = 'selectedYear';
+const readStored = (key) => {
+    try { return localStorage.getItem(key); } catch { return null; }
+};
+const writeStored = (key, value) => {
+    try {
+        if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
+    } catch {
+        // Storage unavailable: the choice is just not remembered
+    }
+};
 
 export const ExamProvider = ({ children }) => {
     const { user } = useContext(AuthContext);
-    const [exams, setExams] = useState([]);
-    const [selectedExamId, setSelectedExamId] = useState(null);
+    const [years, setYears] = useState([]);
+    const [exams, setExams] = useState([]); // every exam of every year
+    const [selectedYear, setSelectedYear] = useState(() => readStored(STORAGE_YEAR));
+    const [selectedExamId, setSelectedExamId] = useState(() => readStored(STORAGE_EXAM));
     const [loaded, setLoaded] = useState(false);
 
-    const applyList = useCallback((list, preferId = null) => {
-        setExams(list);
+    const apply = useCallback((yearList, examList) => {
+        setYears(yearList);
+        setExams(examList);
+        setSelectedYear(prev => {
+            const year = yearList.some(y => y.label === prev) ? prev : yearList[0]?.label || null;
+            writeStored(STORAGE_YEAR, year);
+            return year;
+        });
         setSelectedExamId(prev => {
-            const wanted = preferId || prev;
-            if (wanted && list.some(e => e._id === wanted)) return wanted;
-            return list.find(e => e.status === 'active')?._id || list[0]?._id || null;
+            const id = examList.some(e => e._id === prev) ? prev : null;
+            writeStored(STORAGE_EXAM, id);
+            return id;
         });
         setLoaded(true);
     }, []);
 
-    const refresh = useCallback(async () => {
-        try {
-            const res = await axios.get('/api/exams');
-            applyList(res.data);
-        } catch (err) {
+    const load = useCallback(() => Promise.all([axios.get('/api/years'), axios.get('/api/exams')])
+        .then(([y, e]) => apply(y.data, e.data))
+        .catch(err => {
             console.error('Error loading exams:', err);
             setLoaded(true);
-        }
-    }, [applyList]);
+        }), [apply]);
 
     useEffect(() => {
         if (!user) return;
-        axios.get('/api/exams')
-            .then(res => applyList(res.data))
+        Promise.all([axios.get('/api/years'), axios.get('/api/exams')])
+            .then(([y, e]) => apply(y.data, e.data))
             .catch(err => {
                 console.error('Error loading exams:', err);
                 setLoaded(true);
             });
-    }, [user, applyList]);
+    }, [user, apply]);
 
-    const createExam = async (fields) => {
-        const res = await axios.post('/api/exams', fields);
-        applyList(res.data.exams, res.data.exam._id);
+    const selectYear = (label) => {
+        setSelectedYear(label);
+        writeStored(STORAGE_YEAR, label);
+    };
+
+    const selectExam = (id) => {
+        const exam = exams.find(e => e._id === id);
+        setSelectedExamId(id);
+        writeStored(STORAGE_EXAM, id);
+        if (exam) selectYear(exam.academicYear);
+    };
+
+    const createYear = async () => {
+        const res = await axios.post('/api/years', {});
+        await load();
+        selectYear(res.data.label);
+        return res.data.label;
+    };
+
+    const createExam = async (name, academicYear) => {
+        const res = await axios.post('/api/exams', { name, academicYear });
+        await load();
         return res.data.exam;
     };
 
-    const activateExam = async (id) => {
-        const res = await axios.post(`/api/exams/${id}/activate`);
-        applyList(res.data.exams, id);
-    };
+    const renameExam = async (id, name) => { await axios.patch(`/api/exams/${id}`, { name }); await load(); };
+    const unlockExam = async (id) => { await axios.post(`/api/exams/${id}/unlock`); await load(); };
+    const lockExam = async (id) => { await axios.post(`/api/exams/${id}/lock`); await load(); };
+    const deleteExam = async (id) => { await axios.delete(`/api/exams/${id}`); await load(); };
 
-    const renameExam = async (id, name) => {
-        const res = await axios.patch(`/api/exams/${id}`, { name });
-        applyList(res.data.exams, id);
-    };
-
-    const activeExam = exams.find(e => e.status === 'active') || null;
     const selectedExam = exams.find(e => e._id === selectedExamId) || null;
-    const isReadOnly = !!selectedExam && selectedExam.status !== 'active';
+    const yearExams = exams.filter(e => e.academicYear === selectedYear);
+    const isReadOnly = !!selectedExam && !selectedExam.editable;
 
     return (
         <ExamContext.Provider value={{
-            exams, loaded, activeExam, selectedExam, isReadOnly,
-            selectExam: setSelectedExamId, refresh, createExam, activateExam, renameExam
+            loaded, years, exams, yearExams, selectedYear, selectedExam, isReadOnly,
+            selectYear, selectExam, refresh: load,
+            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam
         }}>
             {children}
         </ExamContext.Provider>

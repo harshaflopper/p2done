@@ -116,13 +116,13 @@ exports.saveAllocations = async (req, res) => {
             }
         }
 
-        // Allotments are saved into the selected exam, which must still be active
+        // Allotments are saved into the chosen exam (?examId=), which must still be editable
         const exam = await resolveExam(req);
         if (!exam) {
-            return res.status(400).json({ msg: 'Create an exam first (Allotment page, New exam).' });
+            return res.status(400).json({ msg: 'Choose an exam on the Home page first.' });
         }
-        if (exam.status !== 'active') {
-            return res.status(403).json({ msg: `${exam.name} is archived and read-only.` });
+        if (!exam.editable) {
+            return res.status(403).json({ msg: `${exam.name} is completed and read-only. Unlock it on the Home page to change it.` });
         }
 
         debug('Saving sessions for dates:', Object.keys(sessionData).length);
@@ -204,7 +204,7 @@ exports.getAllAllocations = async (req, res) => {
     try {
         // Fetch all faculty from DB without field projection so Phone/mobile/contact properties are not stripped
         const facultyList = await require('../models/Faculty').find().lean();
-        // Only the selected exam (?examId=), or the active exam
+        // Only the chosen exam (?examId=)
         const exam = await resolveExam(req);
         if (!exam) return res.json({});
         const docs = await SessionData.find({ examId: exam._id }).lean();
@@ -287,7 +287,7 @@ exports.getAllAllocations = async (req, res) => {
     }
 };
 
-// @desc    Clear the active exam's allocations (other exams are kept)
+// @desc    Clear one exam's allocations (?examId=); other exams are kept
 // @route   DELETE /api/allocations
 // @access  Private/Admin
 exports.clearAllocations = async (req, res) => {
@@ -305,9 +305,12 @@ exports.clearAllocations = async (req, res) => {
             return res.status(401).json({ msg: 'Invalid Password. Deletion failed.' });
         }
 
-        const exam = await Exam.findOne({ status: 'active' }).lean();
+        const exam = await resolveExam(req);
         if (!exam) {
-            return res.status(400).json({ msg: 'There is no active exam to clear.' });
+            return res.status(400).json({ msg: 'Choose an exam on the Home page first.' });
+        }
+        if (!exam.editable) {
+            return res.status(403).json({ msg: `${exam.name} is completed and read-only. Unlock it on the Home page to clear it.` });
         }
 
         const result = await SessionData.deleteMany({ examId: exam._id });

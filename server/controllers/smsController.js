@@ -74,11 +74,11 @@ const previewSMS = async (req, res) => {
 
         // 2. If no body sessionData or empty, fetch SessionData directly from DB
         if (!docs || docs.length === 0) {
-            // Only the active exam, so past exams' duties are never messaged again
-            const Exam = require('../models/Exam');
-            const activeExam = await Exam.findOne({ status: 'active' }).lean();
-            docs = activeExam
-                ? await SessionData.find({ examId: activeExam._id }).sort({ date: 1, session: 1 }).lean()
+            // Only the chosen exam (?examId=), so other exams' duties are never messaged
+            const { resolveExam } = require('../utils/examHelper');
+            const exam = await resolveExam(req);
+            docs = exam
+                ? await SessionData.find({ examId: exam._id }).sort({ date: 1, session: 1 }).lean()
                 : [];
         }
 

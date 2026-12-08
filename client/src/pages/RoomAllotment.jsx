@@ -4,7 +4,7 @@ import { parseSessionData } from '../utils/documentParser';
 import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF } from '../utils/exportUtils';
 import EditSessionModal from '../components/EditSessionModal';
 import SMSNotificationModal from '../components/SMSNotificationModal';
-import ExamBar from '../components/ExamBar';
+import ExamStatusBanner from '../components/ExamStatusBanner';
 import ExamContext from '../context/ExamContext';
 
 const ROOM_LIST = [
@@ -297,7 +297,7 @@ const RoomAllotmentPage = () => {
                 </div>
             </div>
 
-            <ExamBar />
+            <ExamStatusBanner />
 
             <div className="max-w-xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                 {/* Upload Card */}

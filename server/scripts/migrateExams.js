@@ -6,12 +6,13 @@
 //
 // Dry run (default, changes nothing):  node scripts/migrateExams.js
 // Apply the changes:                    node scripts/migrateExams.js --apply
-// Name the exam for old allotments:     --name "Odd sem end, Nov 2026" --type odd_sem_end --year 2026-27
+// Name the exam for old allotments:     --name "Odd sem end" --year 2026-27
 const path = require('path');
 const mongoose = require('mongoose');
 require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
 const Exam = require('../models/Exam');
+const AcademicYear = require('../models/AcademicYear');
 
 const apply = process.argv.includes('--apply');
 const arg = (flag, fallback) => {
@@ -45,16 +46,29 @@ const run = async () => {
     const orphanCount = await sessions.countDocuments({ examId: { $exists: false } });
     if (orphanCount > 0) {
         const name = arg('--name', 'Earlier exam');
-        const type = arg('--type', 'odd_sem_end');
         const academicYear = arg('--year', '2026-27');
-        const hasActive = await Exam.exists({ status: 'active' });
-        console.log(`  ${orphanCount} saved sessions have no exam -> new exam "${name}" (${type}, ${academicYear}, ${hasActive ? 'archived' : 'active'})`);
+        console.log(`  ${orphanCount} saved sessions have no exam -> new exam "${name}" in ${academicYear}`);
         if (apply) {
-            const exam = await Exam.create({ name, type, academicYear, status: hasActive ? 'archived' : 'active' });
+            const exam = await Exam.create({ name, academicYear });
             await sessions.updateMany({ examId: { $exists: false } }, { $set: { examId: exam._id } });
         }
     } else {
         console.log('  no saved sessions without an exam');
+    }
+
+    // Fields from the earlier one-active-exam design are no longer used
+    const oldFields = await db.collection('exams').countDocuments({ $or: [{ status: { $exists: true } }, { type: { $exists: true } }] });
+    if (oldFields > 0) {
+        console.log(`  remove old status/type fields from ${oldFields} exam(s)`);
+        if (apply) await db.collection('exams').updateMany({}, { $unset: { status: '', type: '' } });
+    }
+
+    // Every exam's academic year has a year record
+    for (const label of await Exam.find().distinct('academicYear')) {
+        if (!(await AcademicYear.exists({ label }))) {
+            console.log(`  add academic year ${label}`);
+            if (apply) await AcademicYear.create({ label });
+        }
     }
 
     // 3. New index and duty recount

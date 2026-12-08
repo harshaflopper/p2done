@@ -5,7 +5,7 @@ import { generateDeputyReport } from '../utils/exportUtils';
 import { useLocation, useNavigate } from 'react-router-dom';
 import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
 import StatusModal from '../components/StatusModal';
-import ExamBar from '../components/ExamBar';
+import ExamStatusBanner from '../components/ExamStatusBanner';
 import ExamCalendar from '../components/ExamCalendar';
 import ExamContext from '../context/ExamContext';
 import { yearBaseline } from '../utils/examUtils';
@@ -341,7 +341,7 @@ const ExamAllotmentPage = () => {
                 </div>
             </div>
 
-            <ExamBar />
+            <ExamStatusBanner />
 
             {/* Steps Indicator */}
 
@@ -364,7 +364,7 @@ const ExamAllotmentPage = () => {
                             <p className="text-xs font-bold text-retro-secondary uppercase tracking-widest mt-1">Set room counts for {dates.length} days</p>
                         </div>
                         <div className="flex gap-3 mt-4 sm:mt-0">
-                            {step === 3 && (
+                            {step === 3 && !isReadOnly && (
                                 <button className="px-6 py-2.5 rounded-lg font-bold text-retro-secondary hover:text-retro-dark hover:bg-retro-dark/5 transition uppercase tracking-wider text-xs" onClick={() => setStep(2)}>
                                     Back
                                 </button>

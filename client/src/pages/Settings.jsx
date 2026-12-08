@@ -7,7 +7,8 @@ import StatusModal from '../components/StatusModal';
 
 const Settings = () => {
     const { logout } = useContext(AuthContext);
-    const { activeExam, refresh: refreshExams } = useContext(ExamContext);
+    // Reset clears the exam chosen in the bar under the navbar
+    const { selectedExam, isReadOnly, refresh: refreshExams } = useContext(ExamContext);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [loading, setLoading] = useState(false);
 
@@ -25,7 +26,8 @@ const Settings = () => {
         setLoading(true);
         try {
             const res = await axios.delete('/api/allocations', {
-                data: { password } // Send password in body
+                data: { password }, // Send password in body
+                params: { examId: selectedExam?._id }
             });
             setIsDeleteModalOpen(false); // Close delete modal
             refreshExams();
@@ -93,14 +95,17 @@ const Settings = () => {
                             <div>
                                 <h3 className="text-sm font-black text-retro-dark">Reset Current Exam</h3>
                                 <p className="text-[10px] font-bold text-retro-secondary leading-relaxed mt-0.5 max-w-sm">
-                                    {activeExam
-                                        ? `Permanently delete the allotments of ${activeExam.name}. Other exams are kept. Irreversible.`
-                                        : 'There is no active exam.'}
+                                    {!selectedExam
+                                        ? 'Choose an exam on the Home page first.'
+                                        : isReadOnly
+                                            ? `${selectedExam.name} is completed. Unlock it on the Home page to reset it.`
+                                            : `Permanently delete the allotments of ${selectedExam.name} (${selectedExam.academicYear}). Other exams are kept. Irreversible.`}
                                 </p>
                             </div>
                             <button
                                 onClick={() => setIsDeleteModalOpen(true)}
-                                className="shrink-0 px-4 py-1.5 rounded-lg font-bold text-retro-red border-2 border-retro-red/20 hover:border-retro-red hover:bg-retro-red hover:text-white transition-all text-xs flex items-center gap-2"
+                                disabled={!selectedExam || isReadOnly}
+                                className="shrink-0 px-4 py-1.5 rounded-lg font-bold text-retro-red border-2 border-retro-red/20 hover:border-retro-red hover:bg-retro-red hover:text-white transition-all text-xs flex items-center gap-2 disabled:opacity-40 disabled:pointer-events-none"
                             >
                                 <i className="bi bi-trash-fill"></i>
                                 Delete
@@ -176,8 +181,8 @@ const Settings = () => {
                 onClose={() => setIsDeleteModalOpen(false)}
                 onConfirm={handleClearDB}
                 loading={loading}
-                message={activeExam
-                    ? `This permanently deletes all saved allotments of ${activeExam.name}. Other exams and their duty counts are kept. This cannot be undone.`
+                message={selectedExam
+                    ? `This permanently deletes all saved allotments of ${selectedExam.name} (${selectedExam.academicYear}). Other exams and their duty counts are kept. This cannot be undone.`
                     : null}
             />
 

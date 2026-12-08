@@ -1,50 +1,95 @@
 const Exam = require('../models/Exam');
-const SessionData = require('../models/SessionData');
+const AcademicYear = require('../models/AcademicYear');
+const Faculty = require('../models/Faculty');
 const { syncFacultyDuties } = require('./allocationController');
+const { examStats, withStatus } = require('../utils/examHelper');
 
-const listWithStats = async () => {
-    const exams = await Exam.find().sort({ createdAt: -1 }).lean();
-    const stats = await SessionData.aggregate([
-        { $group: { _id: '$examId', sessions: { $sum: 1 }, firstDate: { $min: '$date' }, lastDate: { $max: '$date' } } }
-    ]);
-    const byExam = Object.fromEntries(stats.map(s => [String(s._id), s]));
-    return exams.map(e => {
-        const s = byExam[String(e._id)] || {};
-        return { ...e, sessions: s.sessions || 0, firstDate: s.firstDate || null, lastDate: s.lastDate || null };
-    });
+const YEAR_PATTERN = /^\d{4}-\d{2}$/;
+const nextYearLabel = (label) => {
+    const start = parseInt(label.slice(0, 4), 10) + 1;
+    return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+};
+// Academic year that starts this June (or last June before June)
+const currentYearGuess = () => {
+    const now = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const start = now.getUTCMonth() >= 5 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+    return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 };
 
-// @desc    List exams, newest first, with session counts and date range
+const listYears = async () => {
+    const saved = await AcademicYear.find().distinct('label');
+    const counts = await Exam.aggregate([{ $group: { _id: '$academicYear', exams: { $sum: 1 } } }]);
+    const byYear = Object.fromEntries(counts.map(c => [c._id, c.exams]));
+    const labels = [...new Set([...saved, ...Object.keys(byYear)])].sort().reverse();
+    return labels.map(label => ({ label, exams: byYear[label] || 0 }));
+};
+
+const listExams = async (year) => {
+    const exams = await Exam.find(year ? { academicYear: year } : {}).lean();
+    const stats = await examStats(exams.map(e => e._id));
+    return exams
+        .map(e => withStatus(e, stats))
+        // By date; exams without dates (planned) last, newest first among them
+        .sort((a, b) => (a.firstDate || '9999').localeCompare(b.firstDate || '9999') || String(b.createdAt).localeCompare(String(a.createdAt)));
+};
+
+const fail = (res, err) => {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+};
+
+// @desc    Academic years, newest first, with the number of exams in each
+// @route   GET /api/years
+// @access  Private
+exports.getYears = async (req, res) => {
+    try {
+        res.json(await listYears());
+    } catch (err) { fail(res, err); }
+};
+
+// @desc    Start an academic year: the given label, or the one after the latest
+// @route   POST /api/years
+// @access  Private/Admin
+exports.createYear = async (req, res) => {
+    try {
+        let label = (req.body.label || '').trim();
+        if (!label) {
+            const years = await listYears();
+            label = years.length ? nextYearLabel(years[0].label) : currentYearGuess();
+        }
+        if (!YEAR_PATTERN.test(label)) return res.status(400).json({ msg: 'Use a year like 2026-27' });
+        await AcademicYear.updateOne({ label }, { $setOnInsert: { label } }, { upsert: true });
+        await syncFacultyDuties();
+        res.json({ label, years: await listYears() });
+    } catch (err) { fail(res, err); }
+};
+
+// @desc    Exams of one academic year (?year=2026-27), or all, with status and dates
 // @route   GET /api/exams
 // @access  Private
 exports.getExams = async (req, res) => {
     try {
-        res.json(await listWithStats());
-    } catch (err) {
-        console.error(err.message);
-        res.status(500).send('Server Error');
-    }
+        res.json(await listExams(req.query.year));
+    } catch (err) { fail(res, err); }
 };
 
-// @desc    Start a new exam; the current active exam is archived (its duties still count)
+// @desc    Add an exam to an academic year; the name is typed by the user
 // @route   POST /api/exams
 // @access  Private/Admin
 exports.createExam = async (req, res) => {
     try {
-        const { name, type, academicYear } = req.body;
-        if (!name || !name.trim()) return res.status(400).json({ msg: 'Enter a name for the exam' });
-        if (!Exam.EXAM_TYPES.includes(type)) return res.status(400).json({ msg: 'Choose the exam type' });
-        if (!/^\d{4}-\d{2}$/.test(academicYear || '')) return res.status(400).json({ msg: 'Choose the academic year' });
+        const name = (req.body.name || '').trim();
+        const academicYear = (req.body.academicYear || '').trim();
+        if (!name) return res.status(400).json({ msg: 'Enter a name for the exam' });
+        if (!YEAR_PATTERN.test(academicYear)) return res.status(400).json({ msg: 'Choose the academic year' });
+        if (await Exam.exists({ academicYear, name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })) {
+            return res.status(400).json({ msg: `${academicYear} already has an exam called ${name}` });
+        }
 
-        await Exam.updateMany({ status: 'active' }, { $set: { status: 'archived' } });
-        const exam = await Exam.create({ name: name.trim(), type, academicYear, status: 'active' });
-        await syncFacultyDuties();
-
-        res.json({ exam, exams: await listWithStats() });
-    } catch (err) {
-        console.error(err.message);
-        res.status(500).send('Server Error');
-    }
+        await AcademicYear.updateOne({ label: academicYear }, { $setOnInsert: { label: academicYear } }, { upsert: true });
+        const exam = await Exam.create({ name, academicYear });
+        res.json({ exam: withStatus(exam.toObject()), exams: await listExams(academicYear) });
+    } catch (err) { fail(res, err); }
 };
 
 // @desc    Rename an exam
@@ -54,30 +99,60 @@ exports.renameExam = async (req, res) => {
     try {
         const name = (req.body.name || '').trim();
         if (!name) return res.status(400).json({ msg: 'Enter a name for the exam' });
-        const exam = await Exam.findByIdAndUpdate(req.params.id, { $set: { name } }, { new: true });
+        const exam = await Exam.findByIdAndUpdate(req.params.id, { $set: { name } }, { new: true }).lean();
         if (!exam) return res.status(404).json({ msg: 'Exam not found' });
         await syncFacultyDuties();
-        res.json({ exam, exams: await listWithStats() });
-    } catch (err) {
-        console.error(err.message);
-        res.status(500).send('Server Error');
-    }
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
 };
 
-// @desc    Make an archived exam active again (the current active exam is archived)
-// @route   POST /api/exams/:id/activate
+// @desc    Unlock or lock again a completed exam
+// @route   POST /api/exams/:id/unlock, POST /api/exams/:id/lock
 // @access  Private/Admin
-exports.activateExam = async (req, res) => {
+const setUnlocked = (unlocked) => async (req, res) => {
     try {
-        const exam = await Exam.findById(req.params.id);
+        const exam = await Exam.findByIdAndUpdate(req.params.id, { $set: { unlocked } }, { new: true }).lean();
         if (!exam) return res.status(404).json({ msg: 'Exam not found' });
-        await Exam.updateMany({ status: 'active', _id: { $ne: exam._id } }, { $set: { status: 'archived' } });
-        exam.status = 'active';
-        await exam.save();
-        await syncFacultyDuties();
-        res.json({ exam, exams: await listWithStats() });
-    } catch (err) {
-        console.error(err.message);
-        res.status(500).send('Server Error');
-    }
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+exports.unlockExam = setUnlocked(true);
+exports.lockExam = setUnlocked(false);
+
+// @desc    Remove an exam that has no allotments yet (e.g. added by mistake)
+// @route   DELETE /api/exams/:id
+// @access  Private/Admin
+exports.deleteExam = async (req, res) => {
+    try {
+        const exam = await Exam.findById(req.params.id).lean();
+        if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        const stats = await examStats([exam._id]);
+        if (stats[String(exam._id)]) {
+            return res.status(400).json({ msg: 'This exam has allotments. Clear them in Settings before removing it.' });
+        }
+        await Exam.deleteOne({ _id: exam._id });
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+
+// @desc    Duties per faculty for each exam of a year, with the year total
+// @route   GET /api/years/:label/summary
+// @access  Private
+exports.getYearSummary = async (req, res) => {
+    try {
+        const year = req.params.label;
+        const exams = await listExams(year);
+        const faculty = await Faculty.find({}, { name: 1, initials: 1, department: 1, designation: 1, isActive: 1, duties: 1 }).lean();
+
+        const rows = faculty.map(f => {
+            const counts = {};
+            (f.duties || []).filter(d => d.academicYear === year).forEach(d => {
+                counts[d.examId] = (counts[d.examId] || 0) + 1;
+            });
+            const total = Object.values(counts).reduce((s, n) => s + n, 0);
+            return { _id: f._id, name: f.name, initials: f.initials, department: f.department, designation: f.designation, isActive: f.isActive, counts, total };
+        }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+
+        res.json({ year, exams: exams.map(e => ({ _id: e._id, name: e.name })), rows });
+    } catch (err) { fail(res, err); }
 };

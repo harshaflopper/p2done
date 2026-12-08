@@ -21,8 +21,8 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
     }
 
     if (adminOnly && user.role !== 'admin') {
-        // Redirect non-admins to home if they try to access admin routes
-        return <Navigate to="/" replace />;
+        // Non-admins only use the faculty directory
+        return <Navigate to="/faculty" replace />;
     }
 
     return children;
