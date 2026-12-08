@@ -102,7 +102,9 @@ const syncFacultyDuties = async () => {
 // @access  Public
 exports.saveAllocations = async (req, res) => {
     try {
-        const { password, ...sessionData } = req.body; // Extract password, rest is date-keyed data
+        // password confirms the save; replaceAll (sent by the Allotment page) means the body is the
+        // whole exam, so sessions left out of it are removed. The rest is date-keyed data.
+        const { password, replaceAll, ...sessionData } = req.body;
 
         if (!password) {
             return res.status(400).json({ msg: 'Password is required to confirm allotment' });
@@ -184,6 +186,12 @@ exports.saveAllocations = async (req, res) => {
 
         if (ops.length > 0) {
             await SessionData.bulkWrite(ops);
+
+            // A full re-allotment replaces the exam: drop days or sessions no longer in it
+            if (replaceAll === true) {
+                const kept = ops.map(op => ({ date: op.updateOne.filter.date, session: op.updateOne.filter.session }));
+                await SessionData.deleteMany({ examId: exam._id, $nor: kept });
+            }
         }
 
         // Trigger Sync

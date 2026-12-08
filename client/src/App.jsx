@@ -12,6 +12,7 @@ import { ExamProvider } from './context/ExamContext';
 import Login from './pages/Login';
 import ProtectedRoute from './components/ProtectedRoute';
 import IntroSplash from './components/IntroSplash';
+import RequireExam from './components/RequireExam';
 
 function App() {
   return (
@@ -38,14 +39,14 @@ function App() {
           <Route path="/exam-allotment" element={
             <ProtectedRoute adminOnly={true}>
               <Layout>
-                <ExamAllotment />
+                <RequireExam><ExamAllotment /></RequireExam>
               </Layout>
             </ProtectedRoute>
           } />
           <Route path="/room-allotment" element={
             <ProtectedRoute adminOnly={true}>
               <Layout>
-                <RoomAllotment />
+                <RequireExam><RoomAllotment /></RequireExam>
               </Layout>
             </ProtectedRoute>
           } />

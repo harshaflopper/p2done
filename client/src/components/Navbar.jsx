@@ -1,9 +1,11 @@
 import React, { useContext } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
+import ExamContext from '../context/ExamContext';
 
 const Navbar = () => {
     const { user, logout } = useContext(AuthContext);
+    const { selectedExam } = useContext(ExamContext);
     const navigate = useNavigate();
 
     const handleLogout = () => {
@@ -45,14 +47,25 @@ const Navbar = () => {
 
                     {user.role === 'admin' && (
                         <>
-                            <NavLink to="/exam-allotment" className={navLinkClass}>
-                                <i className="bi bi-clipboard-data-fill"></i>
-                                <span>Allotment</span>
-                            </NavLink>
-                            <NavLink to="/room-allotment" className={navLinkClass}>
-                                <i className="bi bi-building-fill"></i>
-                                <span>Reports</span>
-                            </NavLink>
+                            {[
+                                { to: '/exam-allotment', icon: 'bi-clipboard-data-fill', label: 'Allotment' },
+                                { to: '/room-allotment', icon: 'bi-building-fill', label: 'Reports' }
+                            ].map(link => selectedExam ? (
+                                <NavLink key={link.to} to={link.to} className={navLinkClass}>
+                                    <i className={`bi ${link.icon}`}></i>
+                                    <span>{link.label}</span>
+                                </NavLink>
+                            ) : (
+                                // Allotment and Reports always work on one exam: choose it on Home first
+                                <span
+                                    key={link.to}
+                                    title="Choose an exam on the Home page first"
+                                    className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-retro-secondary/50 cursor-not-allowed select-none"
+                                >
+                                    <i className={`bi ${link.icon}`}></i>
+                                    <span>{link.label}</span>
+                                </span>
+                            ))}
                         </>
                     )}
                 </div>

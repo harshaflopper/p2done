@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Navbar from './Navbar';
 import AIChatOverlay from './AIChatOverlay';
-import ExamContextBar from './ExamContextBar';
 
 const Layout = ({ children }) => {
     // Generate star positions (Dark dots for retro feel)
@@ -92,7 +91,6 @@ const Layout = ({ children }) => {
             {/* --- UI LAYER --- */}
             <div className="relative z-10 flex flex-col h-full bg-transparent">
                 <Navbar />
-                <ExamContextBar />
 
                 <main className="flex-1 overflow-hidden relative">
                     <div className="h-full overflow-y-auto px-10 pb-10 pt-6 scroll-smooth no-scrollbar">

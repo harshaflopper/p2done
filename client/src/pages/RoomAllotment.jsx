@@ -4,7 +4,7 @@ import { parseSessionData } from '../utils/documentParser';
 import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF } from '../utils/exportUtils';
 import EditSessionModal from '../components/EditSessionModal';
 import SMSNotificationModal from '../components/SMSNotificationModal';
-import ExamStatusBanner from '../components/ExamStatusBanner';
+import ExamPageHeader from '../components/ExamPageHeader';
 import ExamContext from '../context/ExamContext';
 
 const ROOM_LIST = [
@@ -290,14 +290,7 @@ const RoomAllotmentPage = () => {
 
     return (
         <div className="space-y-10 pb-20 font-sans text-retro-dark">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border-b-2 border-retro-dark/10 pb-6">
-                <div>
-                    <h1 className="text-3xl font-black text-retro-dark tracking-tight uppercase">Reports download (Dept and Date wise)</h1>
-                    <p className="text-retro-secondary text-sm font-bold mt-1 tracking-wide uppercase">Upload exam schedules to allocate rooms.</p>
-                </div>
-            </div>
-
-            <ExamStatusBanner />
+            <ExamPageHeader title="Reports" subtitle="Upload the exam schedule to allot rooms and download reports, department and date wise." />
 
             <div className="max-w-xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                 {/* Upload Card */}
