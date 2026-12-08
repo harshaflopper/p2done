@@ -19,7 +19,10 @@ const useExamAllocation = (facultyList) => {
 
     // yearBaseline: { facultyId: duties already done in other exams of this academic year }.
     // Each person starts from that count, so fairness carries across the whole year.
-    const startAllocation = (config, currentFacultyList, yearBaseline = {}) => {
+    // leaves: [{ facultyId, date, session: 'both' | 'morning' | 'afternoon' }] for this exam
+    const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = []) => {
+        const onLeave = (date, session) => currentFacultyList.filter(f => leaves.some(l =>
+            l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)));
         // Deep copy faculty list to track local state (totalAllotments) during this run
         let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: yearBaseline[f._id] || 0 }));
         let newAllocations = {};
@@ -42,7 +45,7 @@ const useExamAllocation = (facultyList) => {
                 date,
                 'Professor',
                 amProfsNeeded,
-                [], // No exclusions
+                onLeave(date, 'morning'),
                 newAllocations
             );
 
@@ -52,7 +55,7 @@ const useExamAllocation = (facultyList) => {
                 date,
                 'Non-Professor', // Reverted to strict Non-Professor
                 amNonProfsNeeded,
-                amDeputies, // Exclude AM Deputies
+                [...amDeputies, ...onLeave(date, 'morning')], // Exclude AM Deputies and leave
                 newAllocations
             );
 
@@ -73,7 +76,7 @@ const useExamAllocation = (facultyList) => {
                 date,
                 'Professor',
                 pmProfsNeeded,
-                amWorkers,
+                [...amWorkers, ...onLeave(date, 'afternoon')],
                 newAllocations
             );
 
@@ -83,7 +86,7 @@ const useExamAllocation = (facultyList) => {
                 date,
                 'Non-Professor', // Reverted to strict Non-Professor
                 pmNonProfsNeeded,
-                [...amWorkers, ...pmDeputies],
+                [...amWorkers, ...pmDeputies, ...onLeave(date, 'afternoon')],
                 newAllocations
             );
 

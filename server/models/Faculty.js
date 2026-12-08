@@ -37,6 +37,14 @@ const facultySchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    // Duties added or removed by hand for an academic year, e.g. an exam held
+    // before the software was used. Counted in the year total and in fairness.
+    adjustments: [{
+        academicYear: { type: String, required: true, match: /^\d{4}-\d{2}$/ },
+        count: { type: Number, required: true }, // + adds duties, - removes
+        reason: { type: String, trim: true, default: '' },
+        createdAt: { type: Date, default: Date.now }
+    }],
     duties: [{
         date: String,
         session: String,

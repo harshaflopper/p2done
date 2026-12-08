@@ -1,6 +1,8 @@
 const Exam = require('../models/Exam');
 const AcademicYear = require('../models/AcademicYear');
 const Faculty = require('../models/Faculty');
+const SessionData = require('../models/SessionData');
+const User = require('../models/User');
 const { syncFacultyDuties } = require('./allocationController');
 const { examStats, withStatus } = require('../utils/examHelper');
 
@@ -119,18 +121,53 @@ const setUnlocked = (unlocked) => async (req, res) => {
 exports.unlockExam = setUnlocked(true);
 exports.lockExam = setUnlocked(false);
 
-// @desc    Remove an exam that has no allotments yet (e.g. added by mistake)
-// @route   DELETE /api/exams/:id
+// @desc    Delete an exam (admin password). One with saved allotments also loses
+//          them, and the duties they gave are removed from faculty counts.
+// @route   DELETE /api/exams/:id   body: { password }
 // @access  Private/Admin
 exports.deleteExam = async (req, res) => {
     try {
         const exam = await Exam.findById(req.params.id).lean();
         if (!exam) return res.status(404).json({ msg: 'Exam not found' });
         const stats = await examStats([exam._id]);
-        if (stats[String(exam._id)]) {
-            return res.status(400).json({ msg: 'This exam has allotments. Clear them in Settings before removing it.' });
+        const hasAllotments = !!stats[String(exam._id)];
+        const user = await User.findById(req.user._id);
+        const password = (req.body && req.body.password) || '';
+        if (!password || !user || !(await user.matchPassword(password))) {
+            return res.status(401).json({ msg: 'Wrong password. The exam was not deleted.' });
         }
+        if (hasAllotments) await SessionData.deleteMany({ examId: exam._id });
         await Exam.deleteOne({ _id: exam._id });
+        if (hasAllotments) await syncFacultyDuties();
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+
+// @desc    Replace the list of faculty on leave during an exam
+// @route   PUT /api/exams/:id/leaves   body: { leaves: [{ facultyId, date, session, reason }] }
+// @access  Private/Admin
+exports.setLeaves = async (req, res) => {
+    try {
+        const exam = await Exam.findById(req.params.id).lean();
+        if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        const stats = await examStats([exam._id]);
+        if (!withStatus(exam, stats).editable) {
+            return res.status(403).json({ msg: `${exam.name} is completed and read-only. Unlock it on the Home page to change it.` });
+        }
+        const input = Array.isArray(req.body.leaves) ? req.body.leaves : [];
+        const seen = new Set();
+        const leaves = [];
+        for (const l of input) {
+            const facultyId = String(l.facultyId || '');
+            const date = String(l.date || '');
+            const session = ['morning', 'afternoon'].includes(l.session) ? l.session : 'both';
+            if (!facultyId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+            const key = `${facultyId}|${date}|${session}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            leaves.push({ facultyId, date, session, reason: String(l.reason || '').trim().slice(0, 200) });
+        }
+        await Exam.updateOne({ _id: exam._id }, { $set: { leaves } });
         res.json({ exams: await listExams(exam.academicYear) });
     } catch (err) { fail(res, err); }
 };
@@ -142,15 +179,17 @@ exports.getYearSummary = async (req, res) => {
     try {
         const year = req.params.label;
         const exams = await listExams(year);
-        const faculty = await Faculty.find({}, { name: 1, initials: 1, department: 1, designation: 1, isActive: 1, duties: 1 }).lean();
+        const faculty = await Faculty.find({}, { name: 1, initials: 1, department: 1, designation: 1, isActive: 1, duties: 1, adjustments: 1 }).lean();
 
         const rows = faculty.map(f => {
             const counts = {};
             (f.duties || []).filter(d => d.academicYear === year).forEach(d => {
                 counts[d.examId] = (counts[d.examId] || 0) + 1;
             });
-            const total = Object.values(counts).reduce((s, n) => s + n, 0);
-            return { _id: f._id, name: f.name, initials: f.initials, department: f.department, designation: f.designation, isActive: f.isActive, counts, total };
+            // Duties added or removed by hand for this year
+            const manual = (f.adjustments || []).filter(a => a.academicYear === year).reduce((s, a) => s + a.count, 0);
+            const total = Object.values(counts).reduce((s, n) => s + n, 0) + manual;
+            return { _id: f._id, name: f.name, initials: f.initials, department: f.department, designation: f.designation, isActive: f.isActive, counts, manual, total };
         }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
         res.json({ year, exams: exams.map(e => ({ _id: e._id, name: e.name })), rows });

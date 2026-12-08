@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useContext } from 'react';
 import axios from 'axios';
 import SearchSelect from './SearchSelect';
+import ExamContext from '../context/ExamContext';
 import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey } from '../utils/sessionEditChecks';
 
 const AVAILABLE_ROOMS = [
@@ -23,6 +24,7 @@ const formatDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', 
 const sameSlot = (a, b) => !!a && !!b && personKey(a) === personKey(b) && (a.room || '') === (b.room || '');
 
 const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave }) => {
+    const { selectedExam } = useContext(ExamContext); // its leave list limits Replace
     const [localData, setLocalData] = useState(null);
     const [selectedPerson, setSelectedPerson] = useState(null); // { person, role, date, session, index }
     const [targetDate, setTargetDate] = useState('');
@@ -158,7 +160,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
 
     // Free faculty who can take the selected slot, and the chosen replacement
     const freeCandidates = isSwapMode && selectedPerson && editMode === 'replace'
-        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role)
+        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role, selectedExam?.leaves)
         : [];
     const replaceCandidate = freeCandidates.find(c => c.faculty._id === replaceFacultyId) || null;
 

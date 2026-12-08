@@ -328,3 +328,49 @@ exports.importDepartmentFaculty = async (req, res) => {
         res.status(500).send('Server Error');
     }
 };
+
+// @desc    Add or remove duties by hand for an academic year (e.g. an exam held
+//          before the software). count is + to add duties, - to remove.
+// @route   POST /api/faculty/:id/adjustments   body: { academicYear, count, reason }
+// @access  Private/Admin
+exports.addAdjustment = async (req, res) => {
+    try {
+        const academicYear = String(req.body.academicYear || '').trim();
+        const count = parseInt(req.body.count, 10);
+        const reason = String(req.body.reason || '').trim().slice(0, 200);
+        if (!/^\d{4}-\d{2}$/.test(academicYear)) return res.status(400).json({ msg: 'Choose the academic year' });
+        if (!Number.isInteger(count) || count === 0 || Math.abs(count) > 100) return res.status(400).json({ msg: 'Enter how many duties to add or remove' });
+        if (!reason) return res.status(400).json({ msg: 'Enter a reason, e.g. the exam these duties are from' });
+
+        const faculty = await Faculty.findByIdAndUpdate(
+            req.params.id,
+            { $push: { adjustments: { academicYear, count, reason } } },
+            { new: true }
+        );
+        if (!faculty) return res.status(404).json({ msg: 'Faculty not found' });
+        await require('./allocationController').syncFacultyDuties();
+        res.json(await Faculty.findById(req.params.id));
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).send('Server Error');
+    }
+};
+
+// @desc    Remove one manual adjustment
+// @route   DELETE /api/faculty/:id/adjustments/:adjId
+// @access  Private/Admin
+exports.removeAdjustment = async (req, res) => {
+    try {
+        const faculty = await Faculty.findByIdAndUpdate(
+            req.params.id,
+            { $pull: { adjustments: { _id: req.params.adjId } } },
+            { new: true }
+        );
+        if (!faculty) return res.status(404).json({ msg: 'Faculty not found' });
+        await require('./allocationController').syncFacultyDuties();
+        res.json(await Faculty.findById(req.params.id));
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).send('Server Error');
+    }
+};

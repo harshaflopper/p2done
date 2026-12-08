@@ -453,6 +453,10 @@ const FacultyManagement = () => {
                 <FacultyDutiesModal
                     faculty={selectedFacultyForDuties}
                     onClose={() => setSelectedFacultyForDuties(null)}
+                    onUpdated={(updated) => {
+                        setFaculty(prev => prev.map(f => f._id === updated._id ? updated : f));
+                        setSelectedFacultyForDuties(updated);
+                    }}
                 />
             )}
         </div>

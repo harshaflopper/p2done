@@ -7,8 +7,9 @@ import PasswordConfirmationModal from '../components/PasswordConfirmationModal';
 import StatusModal from '../components/StatusModal';
 import ExamPageHeader from '../components/ExamPageHeader';
 import ExamCalendar from '../components/ExamCalendar';
+import LeaveModal from '../components/LeaveModal';
 import ExamContext from '../context/ExamContext';
-import { yearBaseline } from '../utils/examUtils';
+import { yearBaseline, isOnLeave } from '../utils/examUtils';
 
 // 'YYYY-MM-DD' as a local date (new Date('YYYY-MM-DD') would be UTC)
 const parseDay = (d) => new Date(`${d}T00:00:00`);
@@ -186,6 +187,7 @@ const ExamAllotmentPage = () => {
     // Rooms typed in the "same rooms every day" boxes
     const [fillAm, setFillAm] = useState('');
     const [fillPm, setFillPm] = useState('');
+    const [leaveOpen, setLeaveOpen] = useState(false);
 
     // Faculty Table Filters State
     const [desigFilter, setDesigFilter] = useState('ALL');
@@ -355,7 +357,7 @@ const ExamAllotmentPage = () => {
             setNotice({ type: 'warning', text: 'Enter the number of rooms for at least one session first.' });
             return;
         }
-        const result = startAllocation(config, faculty, yearBaseline(faculty, selectedExam));
+        const result = startAllocation(config, faculty, yearBaseline(faculty, selectedExam), selectedExam.leaves || []);
         setAllocStale(false);
 
         const short = [];
@@ -432,10 +434,13 @@ const ExamAllotmentPage = () => {
         return a.name.localeCompare(b.name);
     });
 
+    const leaves = selectedExam.leaves || [];
+    const leaveCount = new Set(leaves.map(l => l.facultyId)).size;
+
     const STEPS = [
-        { n: 1, label: 'Exam Dates', hint: dates.length ? `${dates.length} day${dates.length === 1 ? '' : 's'}` : 'Pick the days' },
-        { n: 2, label: 'Rooms', hint: totals.sessions ? `${totals.rooms} rooms, ${totals.sessions} sessions` : 'Rooms per session' },
-        { n: 3, label: 'Allocate and Confirm', hint: hasAllocations ? (allocStale ? 'Needs a re-run' : `${totalAssigned} duties`) : 'Assign faculty' }
+        { n: 1, label: 'Dates', hint: dates.length ? `${dates.length} day${dates.length === 1 ? '' : 's'}` : 'Pick the days' },
+        { n: 2, label: 'Rooms', hint: totals.sessions ? `${totals.rooms} rooms` : 'Rooms per session' },
+        { n: 3, label: 'Allocate', hint: hasAllocations ? (allocStale ? 'Run again' : `${totalAssigned} duties`) : 'Assign faculty' }
     ];
     const canOpen = (n) => n === 1 || dates.length > 0 || (n === 2 && selectedDates.length > 0);
 
@@ -446,45 +451,50 @@ const ExamAllotmentPage = () => {
     };
     const NOTICE_ICONS = { success: 'bi-check-circle-fill', warning: 'bi-exclamation-triangle-fill', error: 'bi-x-circle-fill' };
 
+    const ROLE_OPTIONS = [
+        { key: 'ALL', label: 'All roles' },
+        { key: 'PROFESSOR', label: 'Professors' },
+        { key: 'ASSOCIATE', label: 'Associate Prof.' },
+        { key: 'ASSISTANT', label: 'Assistant Prof.' },
+        { key: 'OTHER', label: 'Others' }
+    ];
+    const filtersOn = desigFilter !== 'ALL' || deptFilter !== 'ALL' || searchQuery !== '';
+    const fieldClass = 'px-3 py-2 rounded-lg border-2 border-retro-dark/25 bg-white font-bold text-xs outline-none focus:border-retro-blue';
+
     return (
-        <div className="space-y-6 pb-20 font-sans text-retro-dark">
-            <ExamPageHeader title="Exam Allotment" subtitle="Pick the exam days, enter the rooms, then allot deputies and invigilators.">
-                <div className="flex flex-wrap gap-2">
-                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-retro-white border-2 border-retro-dark text-[11px] font-black uppercase tracking-wider">
-                        <i className="bi bi-mortarboard-fill text-purple-700"></i> {profsAvailable} Professors
-                    </span>
-                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-retro-white border-2 border-retro-dark text-[11px] font-black uppercase tracking-wider">
-                        <i className="bi bi-people-fill text-retro-blue"></i> {othersAvailable} Invigilators
-                    </span>
-                </div>
+        <div className="space-y-5 pb-20 font-sans text-retro-dark">
+            <ExamPageHeader title="Allotment">
+                <button
+                    onClick={() => setLeaveOpen(true)}
+                    className="px-4 py-2 rounded-lg border-2 border-retro-dark bg-retro-white hover:bg-retro-cream/40 text-xs font-black uppercase tracking-wider flex items-center gap-2"
+                >
+                    <i className="bi bi-person-dash-fill"></i> Leave
+                    {leaveCount > 0 && <span className="px-1.5 rounded-full bg-retro-dark text-white text-[10px]">{leaveCount}</span>}
+                </button>
             </ExamPageHeader>
 
-            {/* Stepper */}
-            <ol className="grid grid-cols-3 gap-3">
-                {STEPS.map(s => {
+            {/* Steps */}
+            <ol className="flex rounded-xl border-2 border-retro-dark bg-retro-white overflow-hidden shadow-paper">
+                {STEPS.map((s, i) => {
                     const current = step === s.n;
                     const done = step > s.n;
                     const open = canOpen(s.n);
                     return (
-                        <li key={s.n}>
+                        <li key={s.n} className={`flex-1 ${i > 0 ? 'border-l-2 border-retro-dark' : ''}`}>
                             <button
                                 onClick={() => open && !current && goToStep(s.n)}
                                 disabled={!open}
-                                className={`w-full h-full text-left flex items-center gap-3 px-4 py-3 rounded-xl border-2 transition-all ${current
-                                    ? 'bg-retro-blue text-white border-retro-dark shadow-paper'
-                                    : open
-                                        ? 'bg-retro-white border-retro-dark hover:-translate-y-0.5 hover:shadow-paper'
-                                        : 'bg-retro-white/50 border-retro-dark/20 text-retro-dark/40 cursor-not-allowed'}`}
+                                className={`w-full h-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${current
+                                    ? 'bg-retro-blue text-white'
+                                    : open ? 'hover:bg-retro-cream/40' : 'text-retro-dark/35 cursor-not-allowed'}`}
                             >
-                                <span className={`w-8 h-8 shrink-0 rounded-full border-2 flex items-center justify-center font-black text-sm ${current
-                                    ? 'bg-white text-retro-blue border-retro-dark'
-                                    : done ? 'bg-emerald-600 text-white border-retro-dark' : 'bg-retro-cream border-retro-dark/40'}`}>
+                                <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-black border-2 ${current
+                                    ? 'bg-white text-retro-blue border-white'
+                                    : done ? 'bg-emerald-600 text-white border-emerald-700' : 'border-current'}`}>
                                     {done ? <i className="bi bi-check-lg"></i> : s.n}
                                 </span>
-                                <span className="min-w-0">
-                                    <span className="block text-xs font-black uppercase tracking-wider truncate">{s.label}</span>
-                                    <span className={`block text-[11px] font-bold truncate ${current ? 'text-white/80' : 'text-retro-secondary'}`}>{s.hint}</span>
-                                </span>
+                                <span className="text-xs font-black uppercase tracking-wider">{s.label}</span>
+                                <span className={`hidden sm:inline text-[11px] font-bold truncate ${current ? 'text-white/80' : 'text-retro-secondary'}`}>{s.hint}</span>
                             </button>
                         </li>
                     );
@@ -492,10 +502,10 @@ const ExamAllotmentPage = () => {
             </ol>
 
             {notice && (
-                <div className={`px-4 py-3 rounded-xl border-2 flex items-start gap-3 text-sm font-bold ${NOTICE_STYLES[notice.type]}`}>
+                <div className={`px-4 py-2.5 rounded-xl border-2 flex items-start gap-3 text-sm font-bold ${NOTICE_STYLES[notice.type]}`}>
                     <i className={`bi ${NOTICE_ICONS[notice.type]} mt-0.5`}></i>
                     <p className="flex-1">{notice.text}</p>
-                    <button onClick={() => setNotice(null)} className="opacity-60 hover:opacity-100" title="Dismiss"><i className="bi bi-x-lg"></i></button>
+                    <button onClick={() => setNotice(null)} className="opacity-60 hover:opacity-100" aria-label="Dismiss"><i className="bi bi-x-lg"></i></button>
                 </div>
             )}
 
@@ -511,104 +521,80 @@ const ExamAllotmentPage = () => {
 
             {/* Step 2: Rooms */}
             {step === 2 && (
-                <div className="grid lg:grid-cols-[1fr_300px] gap-6 items-start animate-in fade-in slide-in-from-bottom-4 duration-500">
-                    <div className="space-y-4 min-w-0">
+                <div className="grid lg:grid-cols-[1fr_280px] gap-5 items-start">
+                    <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden min-w-0">
                         {!isReadOnly && (
-                            <div className="bg-retro-white rounded-xl border-2 border-retro-dark shadow-paper px-5 py-4 flex flex-wrap items-end gap-4">
-                                <div className="mr-auto">
-                                    <h4 className="font-black uppercase tracking-tight">Same rooms every day</h4>
-                                    <p className="text-[11px] font-bold text-retro-secondary">Fill all {dates.length} days at once, then adjust single days below.</p>
-                                </div>
-                                <label className="flex flex-col gap-1">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-retro-blue">AM rooms</span>
-                                    <input type="number" min="0" value={fillAm} onChange={e => setFillAm(e.target.value)} placeholder="-"
-                                        className="w-20 px-2 py-1.5 rounded-lg border-2 border-retro-blue/30 focus:border-retro-blue outline-none font-bold text-sm text-center bg-white" />
-                                </label>
-                                <label className="flex flex-col gap-1">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-retro-red">PM rooms</span>
-                                    <input type="number" min="0" value={fillPm} onChange={e => setFillPm(e.target.value)} placeholder="-"
-                                        className="w-20 px-2 py-1.5 rounded-lg border-2 border-retro-red/30 focus:border-retro-red outline-none font-bold text-sm text-center bg-white" />
-                                </label>
+                            <div className="px-5 py-3 border-b-2 border-retro-dark bg-retro-cream/40 flex flex-wrap items-center gap-3">
+                                <span className="text-[11px] font-black uppercase tracking-wider mr-auto">Same rooms every day</span>
+                                <input type="number" min="0" value={fillAm} onChange={e => setFillAm(e.target.value)} placeholder="AM"
+                                    aria-label="AM rooms for every day"
+                                    className="w-20 px-2 py-1.5 rounded-lg border-2 border-retro-blue/40 focus:border-retro-blue outline-none font-bold text-sm text-center bg-white" />
+                                <input type="number" min="0" value={fillPm} onChange={e => setFillPm(e.target.value)} placeholder="PM"
+                                    aria-label="PM rooms for every day"
+                                    className="w-20 px-2 py-1.5 rounded-lg border-2 border-retro-red/40 focus:border-retro-red outline-none font-bold text-sm text-center bg-white" />
                                 <button
                                     onClick={fillAllDays}
                                     disabled={fillAm === '' && fillPm === ''}
-                                    className="px-4 py-2 rounded-lg border-2 border-retro-dark bg-retro-cream font-black text-xs uppercase tracking-wider hover:bg-retro-cream/60 disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className="px-3 py-1.5 rounded-lg border-2 border-retro-dark bg-white font-black text-[11px] uppercase tracking-wider disabled:opacity-40"
                                 >
-                                    Apply to all days
+                                    Apply
                                 </button>
                             </div>
                         )}
-
-                        <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-x-auto">
-                            <table className="w-full text-left border-collapse min-w-[560px]">
-                                <thead>
-                                    <tr className="bg-retro-cream border-b-2 border-retro-dark">
-                                        <th className="px-5 py-3 font-black text-xs uppercase tracking-widest w-1/4">Date</th>
-                                        <th className="px-5 py-3 font-black text-retro-blue text-xs uppercase tracking-widest border-l-2 border-retro-dark bg-retro-blue/5">Morning (AM)</th>
-                                        <th className="px-5 py-3 font-black text-retro-red text-xs uppercase tracking-widest border-l-2 border-retro-dark bg-retro-red/5">Afternoon (PM)</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y-2 divide-retro-dark/10">
-                                    {dates.map(date => {
-                                        const short = shortDays.includes(date);
-                                        return (
-                                            <tr key={date} className={`transition-colors ${short ? 'bg-red-50' : 'hover:bg-retro-cream/10'}`}>
-                                                <td className="px-5 py-3 align-middle">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="h-9 w-9 rounded-lg bg-retro-dark text-retro-cream flex items-center justify-center font-black text-sm">
-                                                            {parseDay(date).getDate()}
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="text-[10px] font-black uppercase tracking-widest text-retro-secondary border-b-2 border-retro-dark/15">
+                                    <th className="px-5 py-2.5">Date</th>
+                                    <th className="px-5 py-2.5 text-retro-blue">Morning rooms</th>
+                                    <th className="px-5 py-2.5 text-retro-red">Afternoon rooms</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-retro-dark/10">
+                                {dates.map(date => {
+                                    const short = shortDays.includes(date);
+                                    return (
+                                        <tr key={date} className={short ? 'bg-red-50' : ''}>
+                                            <td className="px-5 py-2.5 whitespace-nowrap">
+                                                <span className="font-black text-sm">{parseDay(date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                                                {short && <span className="ml-2 text-[10px] font-black text-retro-red uppercase">Not enough faculty</span>}
+                                            </td>
+                                            {['morning', 'afternoon'].map(s => {
+                                                const n = sessionNeeds(date, s);
+                                                const am = s === 'morning';
+                                                return (
+                                                    <td key={s} className="px-5 py-2.5">
+                                                        <div className="flex items-center gap-3">
+                                                            <input
+                                                                type="number" min="0"
+                                                                disabled={isReadOnly}
+                                                                aria-label={`${am ? 'AM' : 'PM'} rooms on ${date}`}
+                                                                className={`w-16 px-2 py-1.5 rounded-lg border-2 outline-none font-bold text-sm text-center bg-white disabled:bg-slate-50 ${am ? 'border-retro-blue/30 focus:border-retro-blue' : 'border-retro-red/30 focus:border-retro-red'}`}
+                                                                value={config[date]?.[s]?.rooms || ''}
+                                                                placeholder="0"
+                                                                onChange={(e) => handleRoomChange(date, s, e.target.value)}
+                                                            />
+                                                            <span className="text-[11px] font-bold text-retro-secondary whitespace-nowrap">
+                                                                {n.rooms > 0 ? `${n.deputies} dep · ${n.invigilators} inv` : 'No exam'}
+                                                            </span>
                                                         </div>
-                                                        <div>
-                                                            <div className="font-black text-sm uppercase leading-none">{parseDay(date).toLocaleDateString('en-GB', { weekday: 'short' })}</div>
-                                                            <div className="text-[10px] font-bold text-retro-secondary uppercase tracking-widest mt-0.5">{parseDay(date).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</div>
-                                                            {short && <div className="text-[10px] font-black text-retro-red uppercase mt-0.5">Not enough faculty</div>}
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                {['morning', 'afternoon'].map(s => {
-                                                    const n = sessionNeeds(date, s);
-                                                    const am = s === 'morning';
-                                                    return (
-                                                        <td key={s} className={`px-5 py-3 align-middle border-l-2 border-retro-dark/10 ${am ? 'bg-retro-blue/5' : 'bg-retro-red/5'}`}>
-                                                            <div className="flex items-center gap-5">
-                                                                <input
-                                                                    type="number" min="0"
-                                                                    disabled={isReadOnly}
-                                                                    aria-label={`${am ? 'AM' : 'PM'} rooms on ${date}`}
-                                                                    className={`w-16 px-2 py-1.5 rounded-lg border-2 outline-none font-bold text-sm text-center bg-white disabled:bg-slate-50 ${am ? 'border-retro-blue/30 focus:border-retro-blue' : 'border-retro-red/30 focus:border-retro-red'}`}
-                                                                    value={config[date]?.[s]?.rooms || ''}
-                                                                    placeholder="0"
-                                                                    onChange={(e) => handleRoomChange(date, s, e.target.value)}
-                                                                />
-                                                                {n.rooms > 0 ? (
-                                                                    <div className="flex gap-4 text-[10px] font-bold text-retro-secondary uppercase">
-                                                                        <span title="Deputies (professors): 1 per 7 rooms">Dep <span className="text-sm font-black text-retro-dark">{n.deputies}</span></span>
-                                                                        <span title="Invigilators: 1 per room plus relievers">Inv <span className="text-sm font-black text-retro-dark">{n.invigilators}</span></span>
-                                                                    </div>
-                                                                ) : (
-                                                                    <span className="text-[10px] font-bold text-retro-secondary/60 uppercase">No exam</span>
-                                                                )}
-                                                            </div>
-                                                        </td>
-                                                    );
-                                                })}
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
+                                                    </td>
+                                                );
+                                            })}
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </div>
 
-                    {/* Summary */}
+                    {/* Needed vs available */}
                     <aside className="bg-retro-white rounded-xl border-2 border-retro-dark shadow-paper p-5 space-y-4 lg:sticky lg:top-4">
-                        <h4 className="font-black uppercase tracking-tight">Needed for this exam</h4>
                         <dl className="space-y-2 text-sm">
                             {[
-                                ['Sessions with exams', totals.sessions],
+                                ['Sessions', totals.sessions],
                                 ['Rooms', totals.rooms],
-                                ['Deputy duties', totals.deputies],
-                                ['Invigilator duties', totals.invigilators]
+                                ['Deputy duties', `${totals.deputies}`],
+                                ['Invigilator duties', `${totals.invigilators}`]
                             ].map(([k, v]) => (
                                 <div key={k} className="flex justify-between font-bold">
                                     <dt className="text-retro-secondary">{k}</dt>
@@ -616,62 +602,64 @@ const ExamAllotmentPage = () => {
                                 </div>
                             ))}
                         </dl>
-                        <div className="border-t-2 border-retro-dark/10 pt-3 space-y-1.5 text-xs font-bold text-retro-secondary">
-                            <p>About <span className="font-black text-retro-dark">{profsAvailable ? (totals.deputies / profsAvailable).toFixed(1) : '-'}</span> duties per professor</p>
-                            <p>About <span className="font-black text-retro-dark">{othersAvailable ? (totals.invigilators / othersAvailable).toFixed(1) : '-'}</span> duties per invigilator</p>
+                        <div className="border-t-2 border-retro-dark/10 pt-3 space-y-1 text-xs font-bold text-retro-secondary">
+                            <p>{profsAvailable} professors, about <span className="font-black text-retro-dark">{profsAvailable ? (totals.deputies / profsAvailable).toFixed(1) : '-'}</span> each</p>
+                            <p>{othersAvailable} invigilators, about <span className="font-black text-retro-dark">{othersAvailable ? (totals.invigilators / othersAvailable).toFixed(1) : '-'}</span> each</p>
+                            {leaveCount > 0 && <p>{leaveCount} on leave on some days</p>}
                         </div>
                         {shortDays.length > 0 && (
                             <p className="text-xs font-bold text-retro-red">
-                                <i className="bi bi-exclamation-triangle-fill mr-1"></i>
-                                {shortDays.length} day{shortDays.length === 1 ? ' needs' : 's need'} more people than are active. Reduce rooms or activate more faculty.
+                                {shortDays.length} day{shortDays.length === 1 ? ' needs' : 's need'} more people than are active.
                             </p>
                         )}
-                        <div className="flex flex-col gap-2 pt-1">
-                            <button
-                                onClick={() => goToStep(3)}
-                                className="w-full px-5 py-3 rounded-lg font-black text-white bg-retro-blue hover:bg-retro-blue/90 shadow-paper hover:-translate-y-0.5 transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center justify-center gap-2"
-                            >
-                                Next: Allocate <i className="bi bi-arrow-right"></i>
-                            </button>
-                            <button onClick={() => goToStep(1)} className="w-full px-5 py-2 rounded-lg font-bold text-retro-secondary hover:text-retro-dark hover:bg-retro-dark/5 uppercase tracking-wider text-xs">
-                                <i className="bi bi-arrow-left mr-1"></i> Back to dates
-                            </button>
-                        </div>
+                        <button
+                            onClick={() => goToStep(3)}
+                            className="w-full px-5 py-3 rounded-lg font-black text-white bg-retro-blue hover:bg-retro-blue/90 border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center justify-center gap-2"
+                        >
+                            Next: Allocate <i className="bi bi-arrow-right"></i>
+                        </button>
                     </aside>
                 </div>
             )}
 
             {/* Step 3: Allocate and confirm */}
             {step === 3 && (
-                <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                    <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                        <div>
-                            <h4 className="font-black text-lg uppercase tracking-tight">
-                                {hasAllocations ? 'Review the allocation' : 'Ready to allocate'}
-                            </h4>
-                            <p className="text-xs font-bold text-retro-secondary">
-                                {dates.length} days, {totals.sessions} sessions, {totals.deputies + totals.invigilators} duties to fill
-                            </p>
+                <div className="space-y-4">
+                    {/* One summary bar: numbers on the left, actions on the right */}
+                    <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark px-5 py-3 flex flex-col lg:flex-row lg:items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm font-bold mr-auto">
+                            {hasAllocations ? (
+                                <>
+                                    <span><span className="font-black text-lg">{totalAssigned}</span><span className="text-retro-secondary"> / {totals.deputies + totals.invigilators} duties</span></span>
+                                    <span><span className="font-black text-lg">{peopleWithDuty}</span><span className="text-retro-secondary"> of {activeFaculty.length} faculty</span></span>
+                                    <span className="text-retro-secondary" title={`Duties each in ${selectedExam.academicYear}, all exams so far`}>
+                                        Year: invigilators <span className="font-black text-retro-dark">{yearRange(activeFaculty.filter(f => !isTrueProfessor(f)))}</span>, professors <span className="font-black text-retro-dark">{yearRange(activeFaculty.filter(isTrueProfessor))}</span>
+                                    </span>
+                                </>
+                            ) : (
+                                <span className="text-retro-secondary">{totals.sessions} sessions, {totals.deputies + totals.invigilators} duties to fill</span>
+                            )}
                         </div>
-                        <div className="flex flex-wrap gap-3">
+                        <div className="flex flex-wrap gap-2">
                             <button
-                                className="px-4 py-2.5 rounded-lg border-2 border-retro-dark bg-retro-white font-black text-xs uppercase tracking-wider hover:bg-retro-cream/40 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                                className="w-10 h-10 rounded-lg border-2 border-retro-dark bg-white hover:bg-retro-cream/40 flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
                                 onClick={() => generateDeputyReport(allocations, config)}
                                 disabled={!hasAllocations || allocStale}
-                                title="Official allocation report (.doc)"
+                                title="Download the allocation report (.doc)"
+                                aria-label="Download report"
                             >
-                                <i className="bi bi-file-earmark-word-fill text-blue-700"></i> Report
+                                <i className="bi bi-file-earmark-word-fill text-blue-700"></i>
                             </button>
                             {!isReadOnly && (
                                 <>
                                     <button
-                                        className="px-6 py-2.5 rounded-lg font-black text-white bg-retro-dark hover:bg-retro-blue shadow-paper hover:-translate-y-0.5 transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2"
+                                        className={`px-5 h-10 rounded-lg font-black border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2 ${hasAllocations && !allocStale ? 'bg-white hover:bg-retro-cream/40' : 'bg-retro-dark text-white hover:bg-retro-blue'}`}
                                         onClick={handleAllocate}
                                     >
                                         <i className="bi bi-lightning-charge-fill"></i> {hasAllocations ? 'Allocate Again' : 'Allocate'}
                                     </button>
                                     <button
-                                        className="px-6 py-2.5 rounded-lg font-black text-white bg-emerald-600 hover:bg-emerald-500 shadow-paper hover:-translate-y-0.5 transition-all border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:translate-y-0"
+                                        className="px-5 h-10 rounded-lg font-black text-white bg-emerald-600 hover:bg-emerald-500 border-2 border-retro-dark uppercase tracking-wider text-xs flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                                         onClick={() => setIsConfirmModalOpen(true)}
                                         disabled={!hasAllocations || allocStale}
                                     >
@@ -683,9 +671,9 @@ const ExamAllotmentPage = () => {
                     </div>
 
                     {allocStale && (
-                        <div className="px-4 py-3 rounded-xl border-2 bg-amber-50 border-amber-500 text-amber-900 text-sm font-bold flex items-center gap-3">
+                        <div className="px-4 py-2.5 rounded-xl border-2 bg-amber-50 border-amber-500 text-amber-900 text-sm font-bold flex items-center gap-3">
                             <i className="bi bi-arrow-repeat"></i>
-                            Dates or rooms changed since the last allocation. Click Allocate Again before saving.
+                            Dates, rooms or leave changed since the last allocation. Click Allocate Again before saving.
                         </div>
                     )}
 
@@ -698,219 +686,128 @@ const ExamAllotmentPage = () => {
                             </p>
                         </div>
                     ) : (
-                        <>
-                            {/* Summary cards */}
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                                {[
-                                    { icon: 'bi-clipboard-check-fill', color: 'text-retro-blue', label: 'Duties assigned', value: totalAssigned, sub: `of ${totals.deputies + totals.invigilators} needed` },
-                                    { icon: 'bi-people-fill', color: 'text-emerald-700', label: 'Faculty on duty', value: peopleWithDuty, sub: `of ${activeFaculty.length} active` },
-                                    { icon: 'bi-person-badge-fill', color: 'text-retro-dark', label: 'Invigilators, year', value: yearRange(activeFaculty.filter(f => !isTrueProfessor(f))), sub: `duties each in ${selectedExam.academicYear}` },
-                                    { icon: 'bi-mortarboard-fill', color: 'text-purple-700', label: 'Professors, year', value: yearRange(activeFaculty.filter(isTrueProfessor)), sub: `duties each in ${selectedExam.academicYear}` }
-                                ].map(card => (
-                                    <div key={card.label} className="bg-retro-white rounded-xl border-2 border-retro-dark shadow-paper p-4">
-                                        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-retro-secondary">
-                                            <i className={`bi ${card.icon} ${card.color} text-sm`}></i> {card.label}
-                                        </div>
-                                        <div className="mt-2 text-2xl font-black">{card.value}</div>
-                                        <div className="text-[11px] font-bold text-retro-secondary">{card.sub}</div>
-                                    </div>
-                                ))}
-                            </div>
-
-                            {/* Filter Bar */}
-                            <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark p-4 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4">
-                                <div className="flex flex-wrap gap-2 items-center">
-                                    {[
-                                        { key: 'ALL', label: 'All' },
-                                        { key: 'PROFESSOR', label: 'Professors' },
-                                        { key: 'ASSOCIATE', label: 'Associate' },
-                                        { key: 'ASSISTANT', label: 'Assistant' },
-                                        { key: 'OTHER', label: 'Others' }
-                                    ].map(pill => {
-                                        const isActive = desigFilter === pill.key;
-                                        const count = faculty.filter(f => matchesDesignation(f.designation, pill.key)).length;
-                                        return (
-                                            <button
-                                                key={pill.key}
-                                                onClick={() => setDesigFilter(pill.key)}
-                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase transition-all border-2 flex items-center gap-1.5 ${isActive
-                                                    ? 'bg-retro-blue text-white border-retro-dark shadow-sm'
-                                                    : 'bg-white text-retro-dark border-retro-dark/30 hover:border-retro-blue hover:bg-retro-cream/20'}`}
-                                            >
-                                                <span>{pill.label}</span>
-                                                <span className={`text-[9px] px-1.5 rounded-full font-black ${isActive ? 'bg-white text-retro-blue' : 'bg-retro-cream text-retro-dark'}`}>{count}</span>
-                                            </button>
-                                        );
-                                    })}
+                        <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden">
+                            {/* Filters, one line */}
+                            <div className="px-4 py-3 border-b-2 border-retro-dark flex flex-wrap items-center gap-2">
+                                <div className="relative">
+                                    <i className="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-retro-secondary text-xs"></i>
+                                    <input type="text" placeholder="Search name or initials" value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)} className={`${fieldClass} w-56 pl-8`} />
                                 </div>
-
-                                <div className="flex flex-col sm:flex-row items-center gap-3">
-                                    <select
-                                        value={deptFilter}
-                                        onChange={(e) => setDeptFilter(e.target.value)}
-                                        className="w-full sm:w-auto px-3 py-2 rounded-lg border-2 border-retro-dark/30 bg-white font-bold text-xs uppercase outline-none focus:border-retro-blue cursor-pointer"
-                                    >
-                                        <option value="ALL">All Departments</option>
-                                        {[...new Set(faculty.map(f => f.department))].filter(Boolean).sort().map(d => (
-                                            <option key={d} value={d}>{d}</option>
-                                        ))}
-                                    </select>
-                                    <div className="relative w-full sm:w-52">
-                                        <i className="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-retro-secondary text-xs"></i>
-                                        <input
-                                            type="text"
-                                            placeholder="Search name or initials"
-                                            value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
-                                            className="w-full pl-8 pr-3 py-2 rounded-lg border-2 border-retro-dark/30 bg-white font-bold text-xs outline-none focus:border-retro-blue"
-                                        />
-                                    </div>
-                                    <span className="text-xs font-bold text-retro-secondary whitespace-nowrap">
-                                        <span className="font-black text-retro-dark">{visibleFaculty.length}</span> of {faculty.length}
-                                    </span>
-                                    {(desigFilter !== 'ALL' || deptFilter !== 'ALL' || searchQuery !== '') && (
-                                        <button
-                                            onClick={() => { setDesigFilter('ALL'); setDeptFilter('ALL'); setSearchQuery(''); }}
-                                            className="px-3 py-2 text-xs font-bold text-retro-red hover:bg-red-50 rounded-lg border-2 border-red-300 uppercase shrink-0"
-                                        >
-                                            Clear
-                                        </button>
-                                    )}
-                                </div>
+                                <select value={desigFilter} onChange={(e) => setDesigFilter(e.target.value)} className={fieldClass} aria-label="Role">
+                                    {ROLE_OPTIONS.map(o => (
+                                        <option key={o.key} value={o.key}>{o.label} ({faculty.filter(f => matchesDesignation(f.designation, o.key)).length})</option>
+                                    ))}
+                                </select>
+                                <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className={`${fieldClass} max-w-[260px]`} aria-label="Department">
+                                    <option value="ALL">All departments</option>
+                                    {[...new Set(faculty.map(f => f.department))].filter(Boolean).sort().map(d => (
+                                        <option key={d} value={d}>{d}</option>
+                                    ))}
+                                </select>
+                                {filtersOn && (
+                                    <button onClick={() => { setDesigFilter('ALL'); setDeptFilter('ALL'); setSearchQuery(''); }}
+                                        className="px-2 py-2 text-xs font-black uppercase text-retro-red hover:underline">Clear</button>
+                                )}
+                                <span className="text-xs font-bold text-retro-secondary">{visibleFaculty.length} of {faculty.length}</span>
+                                <span className="ml-auto flex items-center gap-3 text-[10px] font-bold text-retro-secondary uppercase tracking-wider">
+                                    <span className="flex items-center gap-1"><span className="px-1 rounded text-[9px] font-black border bg-retro-cream border-retro-dark text-retro-dark">DEP</span> Deputy</span>
+                                    <span className="flex items-center gap-1"><i className="bi bi-check-lg text-retro-dark"></i> Invigilator</span>
+                                    <span className="flex items-center gap-1"><span className="px-1 rounded text-[9px] font-black bg-slate-200 text-slate-600">L</span> Leave</span>
+                                </span>
                             </div>
 
-                            {/* Legend */}
-                            <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold text-retro-dark/80 px-1">
-                                <span className="flex items-center gap-1.5"><span className="px-1.5 py-0.5 rounded text-[9px] font-black border bg-retro-cream border-retro-dark">DEP</span> Deputy</span>
-                                <span className="flex items-center gap-1.5"><i className="bi bi-check-lg"></i> Invigilator</span>
-                                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-retro-cream border border-retro-dark/30"></span> AM</span>
-                                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-retro-blue border border-retro-dark/30"></span> PM</span>
-                                <span className="sm:ml-auto">Year = duties in all exams of {selectedExam.academicYear}, including this one</span>
+                            <div className="overflow-auto max-h-[70vh]">
+                                <table className="w-full text-left border-collapse bg-retro-white">
+                                    <thead className="bg-retro-dark text-white sticky top-0 z-20">
+                                        <tr>
+                                            <th rowSpan="2" className="px-4 py-2 text-[10px] font-black uppercase tracking-widest sticky left-0 bg-retro-dark z-10">Faculty</th>
+                                            <th rowSpan="2" className="px-2 py-2 text-center text-[10px] font-black uppercase tracking-widest bg-retro-blue" title="Duties in this exam">Exam</th>
+                                            <th rowSpan="2" className="px-2 py-2 text-center text-[10px] font-black uppercase tracking-widest" title={`All duties in ${selectedExam.academicYear}, including this exam and any added by hand`}>Year</th>
+                                            {dates.map(date => (
+                                                <th key={date} colSpan="2" className="text-center px-2 pt-2 pb-0.5 border-l border-white/20">
+                                                    <span className="text-[10px] font-black uppercase whitespace-nowrap">{parseDay(date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                                                </th>
+                                            ))}
+                                        </tr>
+                                        <tr>
+                                            {dates.map(date => (
+                                                <React.Fragment key={date}>
+                                                    <th className="px-1 pb-1.5 text-[8px] text-center font-black text-retro-cream border-l border-white/20">AM</th>
+                                                    <th className="px-1 pb-1.5 text-[8px] text-center font-black text-retro-blue">PM</th>
+                                                </React.Fragment>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-retro-border/50">
+                                        {visibleFaculty.map((prof, idx) => {
+                                            const count = examCounts[prof._id] || 0;
+                                            const rowBg = idx % 2 === 0 ? 'bg-retro-white' : 'bg-[#f7f3e8]';
+                                            const dutyOf = (date, s) => {
+                                                if (allocations[date]?.[s]?.deputies?.some(p => p._id === prof._id)) return 'DEP';
+                                                if (allocations[date]?.[s]?.invigilators?.some(p => p._id === prof._id)) return 'INV';
+                                                return isOnLeave(leaves, prof._id, date, s) ? 'LEAVE' : null;
+                                            };
+                                            return (
+                                                <tr key={prof._id} className={`${rowBg} hover:bg-retro-cream/40 ${prof.isActive ? '' : 'opacity-50'}`}>
+                                                    <td className={`px-4 py-2 whitespace-nowrap sticky left-0 z-10 ${rowBg}`}>
+                                                        <div className="font-bold text-sm leading-tight">{prof.name}</div>
+                                                        <div className="text-[10px] font-bold text-retro-secondary">
+                                                            <span className={isTrueProfessor(prof) ? 'text-purple-700' : ''}>{prof.designation || 'Lecturer'}</span> · {prof.department}{prof.isActive ? '' : ' · Inactive'}
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-2 py-2 text-center">
+                                                        <span className={`inline-flex items-center justify-center w-7 h-7 rounded-md font-black text-sm ${count > 0 ? 'bg-retro-blue text-white' : 'text-retro-border'}`}>{count}</span>
+                                                    </td>
+                                                    <td className="px-2 py-2 text-center font-black text-sm">{(baseline[prof._id] || 0) + count}</td>
+                                                    {dates.map(date => (
+                                                        <React.Fragment key={date}>
+                                                            <DutyCell session="morning" allocated={dutyOf(date, 'morning')} />
+                                                            <DutyCell session="afternoon" allocated={dutyOf(date, 'afternoon')} />
+                                                        </React.Fragment>
+                                                    ))}
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                    <tfoot className="sticky bottom-0 z-20 border-t-2 border-retro-dark">
+                                        <tr className="bg-[#f1ead6]">
+                                            <td className="px-4 py-2 font-black text-retro-secondary text-xs uppercase tracking-widest sticky left-0 bg-[#f1ead6]">Filled</td>
+                                            <td className="px-2 py-2 text-center font-black text-sm">{totalAssigned}</td>
+                                            <td></td>
+                                            {dates.map(date => (
+                                                <React.Fragment key={date}>
+                                                    {['morning', 'afternoon'].map(s => {
+                                                        const a = allocations[date]?.[s];
+                                                        const got = (a?.deputies?.length || 0) + (a?.invigilators?.length || 0);
+                                                        const need = sessionNeeds(date, s);
+                                                        const want = need.deputies + need.invigilators;
+                                                        return (
+                                                            <td key={s} className={`px-1 py-2 text-center ${s === 'morning' ? 'border-l border-retro-border' : ''}`}>
+                                                                <span title={`${got} of ${want} filled`} className={`text-[11px] font-black ${got < want ? 'text-red-700' : ''}`}>{got}</span>
+                                                            </td>
+                                                        );
+                                                    })}
+                                                </React.Fragment>
+                                            ))}
+                                        </tr>
+                                    </tfoot>
+                                </table>
                             </div>
-
-                            {/* Table */}
-                            <div className="bg-retro-white rounded-xl shadow-paper border-2 border-retro-dark overflow-hidden">
-                                <div className="overflow-auto max-h-[700px]">
-                                    <table className="w-full text-left border-collapse bg-retro-white">
-                                        <thead className="bg-retro-dark text-white sticky top-0 z-20 shadow-md">
-                                            <tr>
-                                                <th className="px-5 py-3 text-[10px] font-black uppercase tracking-widest text-retro-border/60 sticky left-0 bg-retro-dark z-10">Faculty Member</th>
-                                                <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-retro-border/60">Department</th>
-                                                <th className="px-3 py-3 text-center text-[10px] font-black uppercase tracking-widest bg-retro-blue w-20">This Exam</th>
-                                                <th className="px-3 py-3 text-center text-[10px] font-black uppercase tracking-widest w-20" title="All exams of this academic year, including this one">Year</th>
-                                                {dates.map(date => (
-                                                    <th key={date} colSpan="2" className="text-center px-2 py-2 border-l border-retro-secondary/50 bg-retro-secondary/20">
-                                                        <span className="block text-[9px] uppercase tracking-wider text-retro-border">{parseDay(date).toLocaleDateString('en-GB', { weekday: 'short' })}</span>
-                                                        <span className="block text-[10px] font-black uppercase whitespace-nowrap">{formatDay(date)}</span>
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                            <tr>
-                                                <th colSpan="4" className="bg-retro-dark h-1"></th>
-                                                {dates.map(date => (
-                                                    <React.Fragment key={date}>
-                                                        <th className="px-1 py-1 text-[8px] text-center uppercase font-black text-retro-cream bg-retro-dark border-l border-retro-secondary/30">AM</th>
-                                                        <th className="px-1 py-1 text-[8px] text-center uppercase font-black text-retro-blue bg-retro-dark">PM</th>
-                                                    </React.Fragment>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-retro-border/50">
-                                            {visibleFaculty.map((prof, idx) => {
-                                                const desigLower = (prof.designation || '').toLowerCase();
-                                                const isProf = isTrueProfessor(prof);
-                                                const isAssoc = desigLower.includes('associate') || desigLower.includes('assoc');
-                                                const isAsst = desigLower.includes('assistant') || desigLower.includes('asst');
-                                                const count = examCounts[prof._id] || 0;
-                                                const rowBg = idx % 2 === 0 ? 'bg-retro-white' : 'bg-[#f7f3e8]';
-                                                const dutyOf = (date, s) => allocations[date]?.[s]?.deputies?.some(p => p._id === prof._id)
-                                                    ? 'DEP'
-                                                    : allocations[date]?.[s]?.invigilators?.some(p => p._id === prof._id) ? 'INV' : null;
-
-                                                return (
-                                                    <tr key={prof._id} className={`${rowBg} hover:bg-retro-cream/40 transition-colors ${prof.isActive ? '' : 'opacity-50'}`}>
-                                                        <td className={`px-5 py-2.5 whitespace-nowrap sticky left-0 z-10 ${rowBg}`}>
-                                                            <div className="flex items-center gap-3">
-                                                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border-2 ${isProf
-                                                                    ? 'bg-purple-100 border-purple-800 text-purple-900'
-                                                                    : isAssoc ? 'bg-blue-100 border-blue-800 text-blue-900' : 'bg-retro-white border-retro-border text-retro-secondary'}`}>
-                                                                    {prof.name.charAt(0)}
-                                                                </div>
-                                                                <div>
-                                                                    <div className="font-bold text-sm">{prof.name}</div>
-                                                                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black border mt-0.5 uppercase tracking-wide ${isProf
-                                                                        ? 'bg-purple-100 text-purple-800 border-purple-300'
-                                                                        : isAssoc ? 'bg-blue-100 text-blue-800 border-blue-300'
-                                                                            : isAsst ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                                                                : 'bg-retro-cream/80 text-retro-dark border-retro-dark/20'}`}>
-                                                                        {prof.designation || 'Lecturer'}
-                                                                    </span>
-                                                                    {!prof.isActive && <span className="ml-1 text-[9px] font-black uppercase text-retro-secondary">Inactive</span>}
-                                                                </div>
-                                                            </div>
-                                                        </td>
-                                                        <td className="px-4 py-2.5 whitespace-nowrap">
-                                                            <span className="px-2 py-1 rounded-md text-[10px] font-bold bg-retro-white text-retro-secondary border-2 border-retro-border">{prof.department}</span>
-                                                        </td>
-                                                        <td className="px-3 py-2.5 text-center">
-                                                            <span className={`inline-flex items-center justify-center w-8 h-8 rounded-lg font-black text-sm border-2 ${count > 0 ? 'bg-retro-blue text-white border-retro-dark' : 'text-retro-border bg-retro-white border-retro-border'}`}>
-                                                                {count}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-3 py-2.5 text-center">
-                                                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg font-black text-sm border-2 border-retro-dark/20 bg-retro-cream">
-                                                                {(baseline[prof._id] || 0) + count}
-                                                            </span>
-                                                        </td>
-                                                        {dates.map(date => (
-                                                            <React.Fragment key={date}>
-                                                                <DutyCell session="morning" allocated={dutyOf(date, 'morning')} />
-                                                                <DutyCell session="afternoon" allocated={dutyOf(date, 'afternoon')} />
-                                                            </React.Fragment>
-                                                        ))}
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                        <tfoot className="sticky bottom-0 bg-retro-white font-bold z-20 shadow-[0_-4px_20px_rgba(0,0,0,0.1)] border-t-2 border-retro-dark">
-                                            <tr className="bg-[#f1ead6]">
-                                                <td className="p-3 pl-5 font-black text-retro-secondary text-xs uppercase tracking-widest sticky left-0 bg-[#f1ead6]">Totals</td>
-                                                <td></td>
-                                                <td className="p-3 text-center">
-                                                    <span className="inline-flex px-3 py-1 rounded-full bg-retro-dark text-white text-xs font-black">{totalAssigned}</span>
-                                                </td>
-                                                <td></td>
-                                                {dates.map(date => (
-                                                    <React.Fragment key={date}>
-                                                        {['morning', 'afternoon'].map(s => {
-                                                            const a = allocations[date]?.[s];
-                                                            const got = (a?.deputies?.length || 0) + (a?.invigilators?.length || 0);
-                                                            const need = sessionNeeds(date, s);
-                                                            const want = need.deputies + need.invigilators;
-                                                            return (
-                                                                <td key={s} className={`p-2 text-center ${s === 'morning' ? 'border-l border-retro-border' : ''}`}>
-                                                                    <span
-                                                                        title={`${got} of ${want} filled`}
-                                                                        className={`text-xs font-black px-2 py-1 rounded-md border ${got < want
-                                                                            ? 'bg-red-100 text-red-800 border-red-400'
-                                                                            : s === 'morning' ? 'bg-retro-cream text-retro-dark border-retro-dark/20' : 'bg-retro-blue text-white border-retro-dark/20'}`}
-                                                                    >
-                                                                        {got}
-                                                                    </span>
-                                                                </td>
-                                                            );
-                                                        })}
-                                                    </React.Fragment>
-                                                ))}
-                                            </tr>
-                                        </tfoot>
-                                    </table>
-                                </div>
-                            </div>
-                        </>
+                        </div>
                     )}
                 </div>
             )}
+
+            <LeaveModal
+                isOpen={leaveOpen}
+                onClose={() => setLeaveOpen(false)}
+                exam={selectedExam}
+                faculty={faculty}
+                dates={dates.length ? dates : [...selectedDates].sort()}
+                readOnly={isReadOnly}
+                onChanged={() => { if (hasAllocations) setAllocStale(true); }}
+            />
 
             {/* Password Confirmation Modal */}
             <PasswordConfirmationModal
@@ -937,28 +834,26 @@ const ExamAllotmentPage = () => {
     );
 };
 
-// Helper sub-component for cleaner table cells
+// One duty cell: deputy badge, invigilator tick, or leave
 const DutyCell = ({ session, allocated }) => {
-    if (!allocated) return <td className="p-2 border-l border-retro-border/50"></td>;
-
-    const isDep = allocated === 'DEP';
     const isAm = session === 'morning';
-
-    // AM colors: Cream/Dark, PM colors: Blue/White
-    // Deputy: Solid Badge, Invigilator: Check Icon
-
+    const edge = isAm ? 'border-l border-retro-border/50' : '';
+    if (!allocated) return <td className={`p-1.5 ${edge}`}></td>;
+    if (allocated === 'LEAVE') {
+        return (
+            <td className={`p-1.5 text-center bg-slate-100 ${edge}`} title="On leave">
+                <span className="text-[9px] font-black text-slate-500">L</span>
+            </td>
+        );
+    }
     return (
-        <td className={`p-2 text-center border-l border-retro-border/50 bg-retro-white`}>
-            {isDep ? (
-                <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-black tracking-wide shadow-sm border ${isAm ? 'bg-retro-cream text-retro-dark border-retro-dark' : 'bg-retro-blue text-white border-retro-dark'
-                    }`}>
+        <td className={`p-1.5 text-center ${edge}`}>
+            {allocated === 'DEP' ? (
+                <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black border ${isAm ? 'bg-retro-cream text-retro-dark border-retro-dark' : 'bg-retro-blue text-white border-retro-dark'}`}>
                     DEP
                 </span>
             ) : (
-                <div className={`w-6 h-6 mx-auto rounded-full flex items-center justify-center text-xs ${isAm ? 'text-retro-dark bg-retro-cream/50' : 'text-retro-blue bg-retro-blue/10'
-                    }`}>
-                    <i className="bi bi-check-lg font-bold"></i>
-                </div>
+                <i className={`bi bi-check-lg font-bold ${isAm ? 'text-retro-dark' : 'text-retro-blue'}`}></i>
             )}
         </td>
     );

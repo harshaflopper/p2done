@@ -73,6 +73,13 @@ const syncFacultyDuties = async () => {
             if (data.invigilators) data.invigilators.forEach(p => processPerson(p, 'Invigilator'));
         });
 
+        // Manual adjustments of the counted year
+        allFaculty.forEach(f => {
+            (f.adjustments || []).forEach(a => {
+                if (a.academicYear === countedYear) facultyUpdates[f._id.toString()].count += a.count;
+            });
+        });
+
         // 3. Bulk Write Updates
         const ops = Object.keys(facultyUpdates).map(fid => ({
             updateOne: {

@@ -46,13 +46,20 @@ const resolveExam = async (req) => {
     return withStatus(exam, await examStats([exam._id]));
 };
 
-// Academic year whose duties count in Faculty.totalAllotments: the latest year
+// Academic year whose duties count in Faculty.totalAllotments: the one running
+// today (June to May), so starting next year early does not reset the counts.
+// If today's year was never added, the latest year before it (else the first).
 const currentAcademicYear = async () => {
-    const years = [
+    const years = [...new Set([
         ...(await AcademicYear.find().distinct('label')),
         ...(await Exam.find().distinct('academicYear'))
-    ].sort();
-    return years.length ? years[years.length - 1] : null;
+    ])].sort();
+    if (years.length === 0) return null;
+    const now = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const start = now.getUTCMonth() >= 5 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+    const today = `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+    const upToToday = years.filter(y => y <= today);
+    return upToToday.length ? upToToday[upToToday.length - 1] : years[0];
 };
 
 module.exports = { todayIST, examStatus, examStats, withStatus, resolveExam, currentAcademicYear };

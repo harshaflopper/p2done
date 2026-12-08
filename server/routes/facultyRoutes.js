@@ -9,7 +9,9 @@ const {
     setDepartmentStatus,
     deleteDepartmentFaculty,
     getDepartments,
-    importDepartmentFaculty
+    importDepartmentFaculty,
+    addAdjustment,
+    removeAdjustment
 } = require('../controllers/facultyController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -21,6 +23,8 @@ router.post('/import', protect, admin, importDepartmentFaculty);
 router.patch('/department/status', protect, admin, setDepartmentStatus);
 router.delete('/department', protect, admin, deleteDepartmentFaculty);
 router.put('/:id', protect, admin, updateFaculty);
+router.post('/:id/adjustments', protect, admin, addAdjustment);
+router.delete('/:id/adjustments/:adjId', protect, admin, removeAdjustment);
 router.delete('/:id', protect, admin, deleteFaculty);
 router.patch('/:id/toggle', protect, admin, toggleStatus);
 

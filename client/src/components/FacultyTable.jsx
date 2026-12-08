@@ -148,7 +148,7 @@ const FacultyTable = ({ faculty, onToggleStatus, onDelete, onViewDuties, onEdit 
                                                 onClick={() => onViewDuties(fac)}
                                                 className="px-3 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 text-[10px] font-black uppercase tracking-wider transition-all hover:scale-105"
                                             >
-                                                DUTIES
+                                                DUTIES <span className="ml-1 px-1.5 rounded bg-white border border-indigo-200" title="Duties this academic year">{fac.totalAllotments || 0}</span>
                                             </button>
 
                                             {user && user.role === 'admin' && (

@@ -22,14 +22,33 @@ export const examDateRange = (exam) => (exam?.firstDate
     ? (exam.firstDate === exam.lastDate ? formatShort(exam.firstDate) : `${formatShort(exam.firstDate)} to ${formatShort(exam.lastDate)}`)
     : 'No dates yet');
 
-// Duties a faculty member already did in other exams of the same academic year:
-// { facultyId: count }. Used so fairness carries across the whole year.
+// Academic year running today (June to May), e.g. '2026-27'
+export const todaysAcademicYear = () => {
+    const now = new Date();
+    const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+    return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+};
+
+// Duties added or removed by hand for one academic year
+export const manualDuties = (f, academicYear) =>
+    (f.adjustments || []).filter(a => a.academicYear === academicYear).reduce((s, a) => s + a.count, 0);
+
+// Duties a faculty member already has in the same academic year outside this exam
+// (other exams plus manual adjustments): { facultyId: count }.
+// Used so fairness carries across the whole year.
 export const yearBaseline = (faculty, exam) => {
     const counts = {};
     if (!exam) return counts;
     faculty.forEach(f => {
-        const n = (f.duties || []).filter(d => d.academicYear === exam.academicYear && d.examId && d.examId !== exam._id).length;
-        if (n > 0) counts[f._id] = n;
+        const n = (f.duties || []).filter(d => d.academicYear === exam.academicYear && d.examId && d.examId !== exam._id).length
+            + manualDuties(f, exam.academicYear);
+        if (n !== 0) counts[f._id] = Math.max(0, n);
     });
     return counts;
 };
+
+// Leave: is this faculty member away on this date and session of the exam?
+export const isOnLeave = (leaves, facultyId, date, session) => (leaves || []).some(l =>
+    l.facultyId === facultyId && l.date === date && (l.session === 'both' || l.session === session));
+
+export const LEAVE_SESSION_LABELS = { both: 'Full day', morning: 'AM only', afternoon: 'PM only' };

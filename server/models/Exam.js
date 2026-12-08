@@ -16,6 +16,13 @@ const examSchema = new mongoose.Schema({
         required: true,
         match: /^\d{4}-\d{2}$/
     },
+    // Faculty on leave on some days of this exam: the allocator skips them there
+    leaves: [{
+        facultyId: { type: String, required: true },
+        date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+        session: { type: String, enum: ['both', 'morning', 'afternoon'], default: 'both' },
+        reason: { type: String, trim: true, default: '' }
+    }],
     // An admin can unlock a completed exam to correct it
     unlocked: {
         type: Boolean,

@@ -2,19 +2,22 @@ import React, { createContext, useState, useEffect, useContext, useCallback } fr
 import axios from 'axios';
 import AuthContext from './AuthContext';
 
-// The academic year and exam the user is working on. Chosen on the Home page or
-// from the exam pill in the navbar, and remembered in this browser.
+// The academic year and exam the user is working on. The exam is opened from the
+// Home page and kept only for this browser tab (so a page refresh stays in it);
+// going back to Home or logging in again starts with no exam open.
 // Completed exams (last date passed) are read-only unless an admin unlocks them.
 const ExamContext = createContext();
 
 const STORAGE_EXAM = 'selectedExamId';
 const STORAGE_YEAR = 'selectedYear';
+// The year is remembered in this browser; the open exam only in this tab
+const store = (key) => (key === STORAGE_EXAM ? sessionStorage : localStorage);
 const readStored = (key) => {
-    try { return localStorage.getItem(key); } catch { return null; }
+    try { return store(key).getItem(key); } catch { return null; }
 };
 const writeStored = (key, value) => {
     try {
-        if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
+        if (value) store(key).setItem(key, value); else store(key).removeItem(key);
     } catch {
         // Storage unavailable: the choice is just not remembered
     }
@@ -25,7 +28,10 @@ export const ExamProvider = ({ children }) => {
     const [years, setYears] = useState([]);
     const [exams, setExams] = useState([]); // every exam of every year
     const [selectedYear, setSelectedYear] = useState(() => readStored(STORAGE_YEAR));
-    const [selectedExamId, setSelectedExamId] = useState(() => readStored(STORAGE_EXAM));
+    const [selectedExamId, setSelectedExamId] = useState(() => {
+        try { localStorage.removeItem(STORAGE_EXAM); } catch { /* old builds kept it here */ }
+        return readStored(STORAGE_EXAM);
+    });
     const [loaded, setLoaded] = useState(false);
 
     const apply = useCallback((yearList, examList) => {
@@ -68,10 +74,14 @@ export const ExamProvider = ({ children }) => {
 
     const selectExam = (id) => {
         const exam = exams.find(e => e._id === id);
-        setSelectedExamId(id);
-        writeStored(STORAGE_EXAM, id);
+        setSelectedExamId(id || null);
+        writeStored(STORAGE_EXAM, id || null);
         if (exam) selectYear(exam.academicYear);
     };
+    const closeExam = useCallback(() => {
+        setSelectedExamId(null);
+        writeStored(STORAGE_EXAM, null);
+    }, []);
 
     const createYear = async () => {
         const res = await axios.post('/api/years', {});
@@ -89,7 +99,13 @@ export const ExamProvider = ({ children }) => {
     const renameExam = async (id, name) => { await axios.patch(`/api/exams/${id}`, { name }); await load(); };
     const unlockExam = async (id) => { await axios.post(`/api/exams/${id}/unlock`); await load(); };
     const lockExam = async (id) => { await axios.post(`/api/exams/${id}/lock`); await load(); };
-    const deleteExam = async (id) => { await axios.delete(`/api/exams/${id}`); await load(); };
+    // Deleting an exam needs the admin password
+    const deleteExam = async (id, password) => {
+        await axios.delete(`/api/exams/${id}`, { data: { password } });
+        if (id === selectedExamId) closeExam();
+        await load();
+    };
+    const setLeaves = async (id, leaves) => { await axios.put(`/api/exams/${id}/leaves`, { leaves }); await load(); };
 
     const selectedExam = exams.find(e => e._id === selectedExamId) || null;
     const yearExams = exams.filter(e => e.academicYear === selectedYear);
@@ -98,8 +114,8 @@ export const ExamProvider = ({ children }) => {
     return (
         <ExamContext.Provider value={{
             loaded, years, exams, yearExams, selectedYear, selectedExam, isReadOnly,
-            selectYear, selectExam, refresh: load,
-            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam
+            selectYear, selectExam, closeExam, refresh: load,
+            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves
         }}>
             {children}
         </ExamContext.Provider>

@@ -108,7 +108,7 @@ const shiftDate = (dateStr, days) => {
 
 // Faculty from the directory who can take a slot: active, right role, and not already in that session.
 // Sorted so those free all day and with fewest duties come first.
-export const freeFacultyFor = (data, allFaculty, date, session, role) => {
+export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = []) => {
     const inSession = new Set(peopleIn(data, date, session).map(personKey));
     const otherSession = session === 'morning' ? 'afternoon' : 'morning';
     const inOtherSession = new Set(peopleIn(data, date, otherSession).map(personKey));
@@ -117,6 +117,8 @@ export const freeFacultyFor = (data, allFaculty, date, session, role) => {
 
     return allFaculty
         .filter(f => f.isActive && isTrueProfessor(f.designation) === wantProfessor)
+        // Not those on leave in this session
+        .filter(f => !leaves.some(l => l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)))
         .map(f => {
             const key = personKey(f);
             const nameKey = `name:${normalize(f.name)}`;

@@ -12,7 +12,7 @@ const ExamPageHeader = ({ title, subtitle, children }) => {
     if (!selectedExam) return null;
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-3">
             <nav className="flex flex-wrap items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-retro-dark/70">
                 <Link to="/" className="flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-md hover:bg-retro-white/60 hover:text-retro-dark transition-colors" title="Change the year or exam on Home">
                     <i className="bi bi-house-door-fill"></i> Home
@@ -27,9 +27,9 @@ const ExamPageHeader = ({ title, subtitle, children }) => {
                 <span className="ml-1 normal-case tracking-normal font-bold text-retro-dark/60">{examDateRange(selectedExam)}</span>
             </nav>
 
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 border-b-2 border-retro-dark/10 pb-5">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                 <div>
-                    <h1 className="text-3xl font-black text-retro-dark tracking-tight uppercase">{title}</h1>
+                    <h1 className="text-2xl font-black text-retro-dark tracking-tight uppercase">{title}</h1>
                     {subtitle && <p className="text-retro-secondary text-sm font-bold mt-1 tracking-wide uppercase">{subtitle}</p>}
                 </div>
                 {children}

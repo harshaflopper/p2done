@@ -6,6 +6,7 @@ import ExamAllotment from './pages/ExamAllotment';
 import RoomAllotment from './pages/RoomAllotment';
 import Settings from './pages/Settings';
 import ExamHome from './pages/ExamHome';
+import YearSummary from './pages/YearSummary';
 
 import { AuthProvider } from './context/AuthContext';
 import { ExamProvider } from './context/ExamContext';
@@ -26,6 +27,13 @@ function App() {
             <ProtectedRoute adminOnly={true}>
               <Layout>
                 <ExamHome />
+              </Layout>
+            </ProtectedRoute>
+          } />
+          <Route path="/year-summary" element={
+            <ProtectedRoute adminOnly={true}>
+              <Layout>
+                <YearSummary />
               </Layout>
             </ProtectedRoute>
           } />
