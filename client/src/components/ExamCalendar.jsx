@@ -68,6 +68,15 @@ const ExamCalendar = ({ selectedDates, onChange, onContinue, readOnly = false })
 
     const months = [viewMonth, new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1)];
     const monthLabel = (m, opts = { month: 'long', year: 'numeric' }) => m.toLocaleString('en-GB', opts);
+    const monthKey = (m) => toStr(m).slice(0, 7);
+    const shiftMonth = (n) => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + n, 1));
+
+    // Months offered in the "jump to" list: from 2 months back to 2 years ahead
+    const now = new Date();
+    const jumpMonths = Array.from({ length: 27 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 2 + i, 1));
+    if (!jumpMonths.some(m => monthKey(m) === monthKey(viewMonth))) jumpMonths.push(viewMonth);
+    jumpMonths.sort((a, b) => a - b);
+    const navBtn = 'h-9 px-3 flex items-center gap-1.5 rounded-lg border-2 border-retro-dark bg-white text-[11px] font-black uppercase tracking-wider hover:bg-retro-blue hover:text-white transition-colors';
 
     // Selected dates grouped by month for the side panel
     const groups = selectedDates.reduce((acc, ds) => {
@@ -159,17 +168,6 @@ const ExamCalendar = ({ selectedDates, onChange, onContinue, readOnly = false })
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
-                    <button onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1))} className="w-9 h-9 flex items-center justify-center rounded-lg border-2 border-retro-dark bg-white hover:bg-retro-blue hover:text-white transition-colors" aria-label="Previous month">
-                        <i className="bi bi-chevron-left"></i>
-                    </button>
-                    <button onClick={() => { const t = new Date(); setViewMonth(new Date(t.getFullYear(), t.getMonth(), 1)); }} className="px-3 h-9 rounded-lg border-2 border-retro-dark bg-white text-[10px] font-black uppercase tracking-wider hover:bg-retro-blue hover:text-white transition-colors">
-                        Today
-                    </button>
-                    <button onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1))} className="w-9 h-9 flex items-center justify-center rounded-lg border-2 border-retro-dark bg-white hover:bg-retro-blue hover:text-white transition-colors" aria-label="Next month">
-                        <i className="bi bi-chevron-right"></i>
-                    </button>
-                </div>
             </div>
 
             <div className="p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6">
@@ -192,6 +190,31 @@ const ExamCalendar = ({ selectedDates, onChange, onContinue, readOnly = false })
                         </div>
                     )}
                     {rangeError && <p className="text-xs font-bold text-retro-red -mt-2">{rangeError}</p>}
+
+                    {/* Month navigation: move the two-month view backward or forward */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl border-2 border-retro-dark bg-retro-cream/40">
+                        <button onClick={() => shiftMonth(-1)} className={navBtn} aria-label="Previous month">
+                            <i className="bi bi-chevron-left"></i> Prev
+                        </button>
+                        <div className="flex items-center gap-2">
+                            <select
+                                value={monthKey(viewMonth)}
+                                onChange={e => setViewMonth(fromStr(`${e.target.value}-01`))}
+                                aria-label="Jump to month"
+                                className="h-9 px-2 rounded-lg border-2 border-retro-dark bg-white text-xs font-black uppercase tracking-wider text-retro-dark outline-none focus:border-retro-blue cursor-pointer"
+                            >
+                                {jumpMonths.map(m => (
+                                    <option key={monthKey(m)} value={monthKey(m)}>{monthLabel(m)}</option>
+                                ))}
+                            </select>
+                            <button onClick={() => setViewMonth(new Date(now.getFullYear(), now.getMonth(), 1))} className={navBtn}>
+                                Today
+                            </button>
+                        </div>
+                        <button onClick={() => shiftMonth(1)} className={navBtn} aria-label="Next month">
+                            Next <i className="bi bi-chevron-right"></i>
+                        </button>
+                    </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {months.map(renderMonth)}
