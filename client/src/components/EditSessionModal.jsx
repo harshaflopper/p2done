@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useContext } from 'react';
 import axios from 'axios';
 import SearchSelect from './SearchSelect';
 import ExamContext from '../context/ExamContext';
-import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey } from '../utils/sessionEditChecks';
+import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey, deptRuleIssues } from '../utils/sessionEditChecks';
+import { deptRuleMap } from '../utils/examUtils';
 
 const AVAILABLE_ROOMS = [
     'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
@@ -160,7 +161,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
 
     // Free faculty who can take the selected slot, and the chosen replacement
     const freeCandidates = isSwapMode && selectedPerson && editMode === 'replace'
-        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role, selectedExam?.leaves)
+        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role, selectedExam?.leaves, deptRuleMap(selectedExam), selectedPerson.person)
         : [];
     const replaceCandidate = freeCandidates.find(c => c.faculty._id === replaceFacultyId) || null;
 
@@ -182,8 +183,20 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
         const before = findClashes(localData, people, dates).map(i => i.text);
         return findClashes(after, people, dates).filter(i => !before.includes(i.text));
     };
+    // A swap must not break the exam's department rules (rule breaks already there are not blamed on it)
+    const examDeptRules = deptRuleMap(selectedExam);
+    const newRuleIssues = (after, sessions) => {
+        const before = deptRuleIssues(localData, examDeptRules, sessions).map(i => i.text);
+        return deptRuleIssues(after, examDeptRules, sessions).filter(i => !before.includes(i.text));
+    };
     const swapIssues = selectedPerson && targetPerson
-        ? newIssues(applySwap(localData, selectedPerson, targetPerson), [selectedPerson.person, targetPerson.person], [selectedPerson.date, targetPerson.date])
+        ? (() => {
+            const after = applySwap(localData, selectedPerson, targetPerson);
+            return [
+                ...newIssues(after, [selectedPerson.person, targetPerson.person], [selectedPerson.date, targetPerson.date]),
+                ...newRuleIssues(after, [selectedPerson, targetPerson].map(p => ({ date: p.date, session: p.session })))
+            ];
+        })()
         : [];
     const replaceIssues = selectedPerson && replaceCandidate
         ? newIssues(applyReplace(localData, selectedPerson, replaceCandidate.faculty), [replaceCandidate.faculty], [selectedPerson.date])

@@ -1,5 +1,6 @@
-// One-time data migration:
-//   1. Renames faculty departments from the legacy names to the official names
+// Data migration (safe to run again after a department is renamed in config/departments.js):
+//   1. Renames faculty departments from the legacy names to the official names,
+//      also inside saved allotments and exam department rules
 //   2. Rebuilds the Department collection to exactly the official list
 //   3. Drops the 180-day auto-delete (TTL) index on saved allotments
 //
@@ -37,6 +38,45 @@ const run = async () => {
     }
     if (unknown.length > 0) {
         console.log(`  NOT MAPPED, left unchanged: ${unknown.join(', ')}`);
+    }
+
+    // 1b. Saved allotments keep a copy of each person's department: rename those
+    //     too, so reports and circulars show the new names
+    const renames = Object.entries(LEGACY_DEPARTMENT_MAP).filter(([oldName]) => !OFFICIAL_DEPARTMENTS.includes(oldName));
+    const oldNames = renames.map(([oldName]) => oldName);
+    const renameOf = Object.fromEntries(renames);
+    const staleSessions = await sessionDatas.find({
+        $or: [
+            { 'data.deputies.department': { $in: oldNames } }, { 'data.deputies.dept': { $in: oldNames } },
+            { 'data.invigilators.department': { $in: oldNames } }, { 'data.invigilators.dept': { $in: oldNames } }
+        ]
+    }).toArray();
+    console.log(`  saved sessions with an old department name: ${staleSessions.length}`);
+    if (apply) {
+        const fix = (p) => ({
+            ...p,
+            ...(renameOf[p.department] ? { department: renameOf[p.department] } : {}),
+            ...(renameOf[p.dept] ? { dept: renameOf[p.dept] } : {})
+        });
+        for (const doc of staleSessions) {
+            await sessionDatas.updateOne({ _id: doc._id }, {
+                $set: {
+                    'data.deputies': (doc.data.deputies || []).map(fix),
+                    'data.invigilators': (doc.data.invigilators || []).map(fix)
+                }
+            });
+        }
+    }
+    // Department rules saved on exams
+    const exams = db.collection('exams');
+    for (const [oldName, newName] of renames) {
+        const n = await exams.countDocuments({ 'deptRules.department': oldName });
+        if (n === 0) continue;
+        console.log(`  rename department rule on ${n} exam(s): "${oldName}" -> "${newName}"`);
+        if (apply) {
+            await exams.updateMany({ 'deptRules.department': oldName },
+                { $set: { 'deptRules.$[r].department': newName } }, { arrayFilters: [{ 'r.department': oldName }] });
+        }
     }
 
     // 2. Department collection = official list

@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { deptRuleAllows } from '../utils/examUtils';
 
 const useExamAllocation = (facultyList) => {
     const [allocations, setAllocations] = useState({});
@@ -20,9 +21,12 @@ const useExamAllocation = (facultyList) => {
     // yearBaseline: { facultyId: duties already done in other exams of this academic year }.
     // Each person starts from that count, so fairness carries across the whole year.
     // leaves: [{ facultyId, date, session: 'both' | 'morning' | 'afternoon' }] for this exam
-    const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = []) => {
-        const onLeave = (date, session) => currentFacultyList.filter(f => leaves.some(l =>
-            l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)));
+    // deptRules: { department: { mode: 'exclude' | 'limit', max } } for this exam (see utils/examUtils.js).
+    // Like leave, the rules only take people out of the candidate list; the scoring is unchanged.
+    const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = [], deptRules = {}) => {
+        const excludedByDept = currentFacultyList.filter(f => deptRules[f.department]?.mode === 'exclude');
+        const onLeave = (date, session) => [...excludedByDept, ...currentFacultyList.filter(f => leaves.some(l =>
+            l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)))];
         // Deep copy faculty list to track local state (totalAllotments) during this run
         let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: yearBaseline[f._id] || 0 }));
         let newAllocations = {};
@@ -46,7 +50,8 @@ const useExamAllocation = (facultyList) => {
                 'Professor',
                 amProfsNeeded,
                 onLeave(date, 'morning'),
-                newAllocations
+                newAllocations,
+                deptRules, []
             );
 
             // Allocate AM Invigilators (Non-Professors)
@@ -56,7 +61,8 @@ const useExamAllocation = (facultyList) => {
                 'Non-Professor', // Reverted to strict Non-Professor
                 amNonProfsNeeded,
                 [...amDeputies, ...onLeave(date, 'morning')], // Exclude AM Deputies and leave
-                newAllocations
+                newAllocations,
+                deptRules, amDeputies
             );
 
             newAllocations[date].morning.deputies = amDeputies;
@@ -77,7 +83,8 @@ const useExamAllocation = (facultyList) => {
                 'Professor',
                 pmProfsNeeded,
                 [...amWorkers, ...onLeave(date, 'afternoon')],
-                newAllocations
+                newAllocations,
+                deptRules, []
             );
 
             // Allocate PM Invigilators
@@ -87,7 +94,8 @@ const useExamAllocation = (facultyList) => {
                 'Non-Professor', // Reverted to strict Non-Professor
                 pmNonProfsNeeded,
                 [...amWorkers, ...pmDeputies, ...onLeave(date, 'afternoon')],
-                newAllocations
+                newAllocations,
+                deptRules, pmDeputies
             );
 
             newAllocations[date].afternoon.deputies = pmDeputies;
@@ -116,7 +124,9 @@ const useExamAllocation = (facultyList) => {
         return [...am, ...amInv].some(p => p._id === profId);
     };
 
-    const allocateSession = (allFaculty, date, type, count, excludeList, currentAllocations) => {
+    // deptRules / alreadyInSession: department limits count everyone in the session,
+    // deputies and invigilators together
+    const allocateSession = (allFaculty, date, type, count, excludeList, currentAllocations, deptRules = {}, alreadyInSession = []) => {
         if (count === 0) return [];
 
         const excludeIds = new Set(excludeList.map(f => f._id));
@@ -180,6 +190,8 @@ const useExamAllocation = (facultyList) => {
         // We select 'count' people one by one
         // In each step, we look at the 'best' remaining candidates
         for (let i = 0; i < count; i++) {
+            // Department limit reached in this session: those people cannot be picked (hard rule, like leave)
+            candidates = candidates.filter(c => deptRuleAllows(deptRules, c.department, [...alreadyInSession, ...selected]));
             if (candidates.length === 0) break;
 
             // Strategy:

@@ -52,3 +52,19 @@ export const isOnLeave = (leaves, facultyId, date, session) => (leaves || []).so
     l.facultyId === facultyId && l.date === date && (l.session === 'both' || l.session === session));
 
 export const LEAVE_SESSION_LABELS = { both: 'Full day', morning: 'AM only', afternoon: 'PM only' };
+
+// Department rules of an exam as { department: { mode: 'exclude' | 'limit', max } }
+export const deptRuleMap = (exam) => Object.fromEntries((exam?.deptRules || []).map(r => [r.department, r]));
+
+// Can one more person from this department be put into a session that already
+// has `peopleInSession`? 'exclude' never; 'limit' only below the maximum.
+export const deptRuleAllows = (rules, department, peopleInSession = []) => {
+    const rule = rules?.[department];
+    if (!rule) return true;
+    if (rule.mode === 'exclude') return false;
+    const already = peopleInSession.filter(p => (p.department || p.dept) === department).length;
+    return already < (rule.max || 1);
+};
+
+// Short text for a rule, e.g. "Not in this exam" or "Max 1 per session"
+export const deptRuleLabel = (rule) => (rule.mode === 'exclude' ? 'Not in this exam' : `Max ${rule.max || 1} per session`);

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getExams, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves } = require('../controllers/examController');
+const { getExams, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves, setDeptRules } = require('../controllers/examController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 router.get('/', protect, getExams);
@@ -10,5 +10,6 @@ router.post('/:id/unlock', protect, admin, unlockExam);
 router.post('/:id/lock', protect, admin, lockExam);
 router.delete('/:id', protect, admin, deleteExam);
 router.put('/:id/leaves', protect, admin, setLeaves);
+router.put('/:id/dept-rules', protect, admin, setDeptRules);
 
 module.exports = router;

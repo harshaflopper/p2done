@@ -8,8 +8,9 @@ import StatusModal from '../components/StatusModal';
 import ExamPageHeader from '../components/ExamPageHeader';
 import ExamCalendar from '../components/ExamCalendar';
 import LeaveModal from '../components/LeaveModal';
+import DeptRulesModal from '../components/DeptRulesModal';
 import ExamContext from '../context/ExamContext';
-import { yearBaseline, isOnLeave } from '../utils/examUtils';
+import { yearBaseline, isOnLeave, deptRuleMap, deptRuleLabel } from '../utils/examUtils';
 
 // 'YYYY-MM-DD' as a local date (new Date('YYYY-MM-DD') would be UTC)
 const parseDay = (d) => new Date(`${d}T00:00:00`);
@@ -127,7 +128,7 @@ const ExamAllotmentPage = () => {
                 
                 // Auto-Allocate and Save immediately
                 setTimeout(async () => {
-                    const newAllocations = startAllocation(fullConfig, faculty, yearBaseline(faculty, selectedExam));
+                    const newAllocations = startAllocation(fullConfig, faculty, yearBaseline(faculty, selectedExam), selectedExam?.leaves || [], deptRuleMap(selectedExam));
                     setStep(3); 
                     
                     try {
@@ -188,6 +189,7 @@ const ExamAllotmentPage = () => {
     const [fillAm, setFillAm] = useState('');
     const [fillPm, setFillPm] = useState('');
     const [leaveOpen, setLeaveOpen] = useState(false);
+    const [deptRulesOpen, setDeptRulesOpen] = useState(false);
 
     // Faculty Table Filters State
     const [desigFilter, setDesigFilter] = useState('ALL');
@@ -255,8 +257,11 @@ const ExamAllotmentPage = () => {
         return desig.includes('professor') && !desig.includes('assistant') && !desig.includes('associate');
     };
     const activeFaculty = faculty.filter(f => f.isActive);
-    const profsAvailable = activeFaculty.filter(isTrueProfessor).length;
-    const othersAvailable = activeFaculty.length - profsAvailable;
+    // Departments left out of this exam by a department rule cannot be allotted
+    const examDeptRules = deptRuleMap(selectedExam);
+    const allottable = activeFaculty.filter(f => examDeptRules[f.department]?.mode !== 'exclude');
+    const profsAvailable = allottable.filter(isTrueProfessor).length;
+    const othersAvailable = allottable.length - profsAvailable;
 
     // Deputies (professors) and invigilators (everyone else) a session needs
     const sessionNeeds = (date, session) => {
@@ -357,7 +362,7 @@ const ExamAllotmentPage = () => {
             setNotice({ type: 'warning', text: 'Enter the number of rooms for at least one session first.' });
             return;
         }
-        const result = startAllocation(config, faculty, yearBaseline(faculty, selectedExam), selectedExam.leaves || []);
+        const result = startAllocation(config, faculty, yearBaseline(faculty, selectedExam), selectedExam.leaves || [], examDeptRules);
         setAllocStale(false);
 
         const short = [];
@@ -436,6 +441,7 @@ const ExamAllotmentPage = () => {
 
     const leaves = selectedExam.leaves || [];
     const leaveCount = new Set(leaves.map(l => l.facultyId)).size;
+    const deptRules = selectedExam.deptRules || [];
 
     const STEPS = [
         { n: 1, label: 'Dates', hint: dates.length ? `${dates.length} day${dates.length === 1 ? '' : 's'}` : 'Pick the days' },
@@ -464,6 +470,7 @@ const ExamAllotmentPage = () => {
     return (
         <div className="space-y-5 pb-20 font-sans text-retro-dark">
             <ExamPageHeader title="Allotment">
+                <div className="flex flex-wrap items-center gap-2">
                 <button
                     onClick={() => setLeaveOpen(true)}
                     className="px-4 py-2 rounded-lg border-2 border-retro-dark bg-retro-white hover:bg-retro-cream/40 text-xs font-black uppercase tracking-wider flex items-center gap-2"
@@ -471,6 +478,15 @@ const ExamAllotmentPage = () => {
                     <i className="bi bi-person-dash-fill"></i> Leave
                     {leaveCount > 0 && <span className="px-1.5 rounded-full bg-retro-dark text-white text-[10px]">{leaveCount}</span>}
                 </button>
+                <button
+                    onClick={() => setDeptRulesOpen(true)}
+                    className="px-4 py-2 rounded-lg border-2 border-retro-dark bg-retro-white hover:bg-retro-cream/40 text-xs font-black uppercase tracking-wider flex items-center gap-2"
+                    title="Department requests for this exam: leave a department out, or limit it per session"
+                >
+                    <i className="bi bi-building-fill-slash"></i> Dept Rules
+                    {deptRules.length > 0 && <span className="px-1.5 rounded-full bg-retro-dark text-white text-[10px]">{deptRules.length}</span>}
+                </button>
+                </div>
             </ExamPageHeader>
 
             {/* Steps */}
@@ -606,6 +622,9 @@ const ExamAllotmentPage = () => {
                             <p>{profsAvailable} professors, about <span className="font-black text-retro-dark">{profsAvailable ? (totals.deputies / profsAvailable).toFixed(1) : '-'}</span> each</p>
                             <p>{othersAvailable} invigilators, about <span className="font-black text-retro-dark">{othersAvailable ? (totals.invigilators / othersAvailable).toFixed(1) : '-'}</span> each</p>
                             {leaveCount > 0 && <p>{leaveCount} on leave on some days</p>}
+                            {deptRules.map(r => (
+                                <p key={r.department}>{r.department}: <span className="font-black text-retro-dark">{deptRuleLabel(r).toLowerCase()}</span></p>
+                            ))}
                         </div>
                         {shortDays.length > 0 && (
                             <p className="text-xs font-bold text-retro-red">
@@ -673,7 +692,7 @@ const ExamAllotmentPage = () => {
                     {allocStale && (
                         <div className="px-4 py-2.5 rounded-xl border-2 bg-amber-50 border-amber-500 text-amber-900 text-sm font-bold flex items-center gap-3">
                             <i className="bi bi-arrow-repeat"></i>
-                            Dates, rooms or leave changed since the last allocation. Click Allocate Again before saving.
+                            Dates, rooms, leave or department rules changed since the last allocation. Click Allocate Again before saving.
                         </div>
                     )}
 
@@ -805,6 +824,15 @@ const ExamAllotmentPage = () => {
                 exam={selectedExam}
                 faculty={faculty}
                 dates={dates.length ? dates : [...selectedDates].sort()}
+                readOnly={isReadOnly}
+                onChanged={() => { if (hasAllocations) setAllocStale(true); }}
+            />
+
+            <DeptRulesModal
+                isOpen={deptRulesOpen}
+                onClose={() => setDeptRulesOpen(false)}
+                exam={selectedExam}
+                faculty={faculty}
                 readOnly={isReadOnly}
                 onChanged={() => { if (hasAllocations) setAllocStale(true); }}
             />

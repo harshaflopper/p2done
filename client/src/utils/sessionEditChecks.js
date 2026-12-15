@@ -2,6 +2,8 @@
 // member, and checking that a change does not create a duty clash.
 // sessionData shape: { date: { morning|afternoon: { deputies: [], invigilators: [] } } }
 
+import { deptRuleAllows } from './examUtils';
+
 const SESSIONS = ['morning', 'afternoon'];
 const listKeyFor = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
 
@@ -106,10 +108,15 @@ const shiftDate = (dateStr, days) => {
     return d.toISOString().split('T')[0];
 };
 
-// Faculty from the directory who can take a slot: active, right role, and not already in that session.
+// Faculty from the directory who can take a slot: active, right role, not already in that session,
+// not on leave and not blocked by the exam's department rules.
 // Sorted so those free all day and with fewest duties come first.
-export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = []) => {
-    const inSession = new Set(peopleIn(data, date, session).map(personKey));
+// replacing: the person now in the slot (they leave it, so they do not count toward a department limit)
+export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [], deptRules = {}, replacing = null) => {
+    const sessionPeople = peopleIn(data, date, session);
+    const inSession = new Set(sessionPeople.map(personKey));
+    const leavingIndex = replacing ? sessionPeople.findIndex(p => personKey(p) === personKey(replacing)) : -1;
+    const staying = sessionPeople.filter((_, i) => i !== leavingIndex);
     const otherSession = session === 'morning' ? 'afternoon' : 'morning';
     const inOtherSession = new Set(peopleIn(data, date, otherSession).map(personKey));
     const counts = countDuties(data);
@@ -119,6 +126,8 @@ export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [
         .filter(f => f.isActive && isTrueProfessor(f.designation) === wantProfessor)
         // Not those on leave in this session
         .filter(f => !leaves.some(l => l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)))
+        // Not those whose department is excluded from this exam or already at its limit in this session
+        .filter(f => deptRuleAllows(deptRules, f.department, staying))
         .map(f => {
             const key = personKey(f);
             const nameKey = `name:${normalize(f.name)}`;
@@ -136,4 +145,31 @@ export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [
             a.duties - b.duties ||
             a.faculty.name.localeCompare(b.faculty.name)
         );
+};
+
+// Department rules broken in the given sessions: [{ level: 'error', text }]
+// sessions: [{ date, session }]
+export const deptRuleIssues = (data, deptRules, sessions) => {
+    const issues = [];
+    const seen = new Set();
+    sessions.forEach(({ date, session }) => {
+        const key = `${date}|${session}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const counts = {};
+        peopleIn(data, date, session).forEach(p => {
+            const dept = p.department || p.dept;
+            if (dept) counts[dept] = (counts[dept] || 0) + 1;
+        });
+        Object.entries(counts).forEach(([dept, n]) => {
+            const rule = deptRules?.[dept];
+            if (!rule) return;
+            if (rule.mode === 'exclude') {
+                issues.push({ level: 'error', text: `${dept} is not in this exam (department rule), but has ${n} on duty in ${date} ${session.toUpperCase()}.` });
+            } else if (n > (rule.max || 1)) {
+                issues.push({ level: 'error', text: `${dept} may have at most ${rule.max || 1} per session, but would have ${n} in ${date} ${session.toUpperCase()}.` });
+            }
+        });
+    });
+    return issues;
 };

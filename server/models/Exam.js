@@ -23,6 +23,16 @@ const examSchema = new mongoose.Schema({
         session: { type: String, enum: ['both', 'morning', 'afternoon'], default: 'both' },
         reason: { type: String, trim: true, default: '' }
     }],
+    // Department requests for this exam only (e.g. regular classes running):
+    // 'exclude' = nobody from the department gets duty in this exam,
+    // 'limit'   = at most `max` people from the department in any one session.
+    // Duties they miss are made up in later exams of the year by the normal year count.
+    deptRules: [{
+        department: { type: String, required: true, trim: true },
+        mode: { type: String, enum: ['exclude', 'limit'], required: true },
+        max: { type: Number, min: 1, default: 1 },
+        reason: { type: String, trim: true, default: '' }
+    }],
     // An admin can unlock a completed exam to correct it
     unlocked: {
         type: Boolean,

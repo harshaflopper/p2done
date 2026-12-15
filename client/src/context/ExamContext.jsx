@@ -106,6 +106,7 @@ export const ExamProvider = ({ children }) => {
         await load();
     };
     const setLeaves = async (id, leaves) => { await axios.put(`/api/exams/${id}/leaves`, { leaves }); await load(); };
+    const setDeptRules = async (id, deptRules) => { await axios.put(`/api/exams/${id}/dept-rules`, { deptRules }); await load(); };
 
     const selectedExam = exams.find(e => e._id === selectedExamId) || null;
     const yearExams = exams.filter(e => e.academicYear === selectedYear);
@@ -115,7 +116,7 @@ export const ExamProvider = ({ children }) => {
         <ExamContext.Provider value={{
             loaded, years, exams, yearExams, selectedYear, selectedExam, isReadOnly,
             selectYear, selectExam, closeExam, refresh: load,
-            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves
+            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves, setDeptRules
         }}>
             {children}
         </ExamContext.Provider>

@@ -17,8 +17,8 @@ const OFFICIAL_DEPARTMENTS = [
     'Master of Computer Application',
     'Mathematics',
     'Mechanical Engineering',
-    'Nanotechnology',
-    'Physics'
+    'Physics',
+    'Siddaganga Semiconductor Fab (SSF)'
 ];
 
 // Old department names (as imported from the legacy data) -> official names
@@ -37,7 +37,9 @@ const LEGACY_DEPARTMENT_MAP = {
     'MBA': 'Master of Business Administration',
     'MCA': 'Master of Computer Application',
     'MECHANICAL ENGINEERING': 'Mechanical Engineering',
-    'NANO TECHNOLOGY': 'Nanotechnology',
+    'NANO TECHNOLOGY': 'Siddaganga Semiconductor Fab (SSF)',
+    // Department renamed in December 2026
+    'Nanotechnology': 'Siddaganga Semiconductor Fab (SSF)',
     'PHYSICS': 'Physics'
 };
 
