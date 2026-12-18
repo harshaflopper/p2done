@@ -53,18 +53,54 @@ export const isOnLeave = (leaves, facultyId, date, session) => (leaves || []).so
 
 export const LEAVE_SESSION_LABELS = { both: 'Full day', morning: 'AM only', afternoon: 'PM only' };
 
-// Department rules of an exam as { department: { mode: 'exclude' | 'limit', max } }
+// Department rules of an exam as { department: { mode: 'exclude' | 'limit', max, from, to } }
 export const deptRuleMap = (exam) => Object.fromEntries((exam?.deptRules || []).map(r => [r.department, r]));
 
-// Can one more person from this department be put into a session that already
+// A rule with a date range (from/to, YYYY-MM-DD, either may be empty) only applies inside it
+export const ruleActiveOn = (rule, date) => !date || ((!rule.from || date >= rule.from) && (!rule.to || date <= rule.to));
+
+// Can one more person from this department be put into a session on `date` that already
 // has `peopleInSession`? 'exclude' never; 'limit' only below the maximum.
-export const deptRuleAllows = (rules, department, peopleInSession = []) => {
+export const deptRuleAllows = (rules, department, peopleInSession = [], date = null) => {
     const rule = rules?.[department];
-    if (!rule) return true;
+    if (!rule || !ruleActiveOn(rule, date)) return true;
     if (rule.mode === 'exclude') return false;
     const already = peopleInSession.filter(p => (p.department || p.dept) === department).length;
     return already < (rule.max || 1);
 };
 
-// Short text for a rule, e.g. "Not in this exam" or "Max 1 per session"
-export const deptRuleLabel = (rule) => (rule.mode === 'exclude' ? 'Not in this exam' : `Max ${rule.max || 1} per session`);
+const shortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+// "1 Jan to 15 Jan", "from 1 Jan", "until 15 Jan" or ''
+export const dateRangeLabel = (from, to) => (from && to ? `${shortDate(from)} to ${shortDate(to)}`
+    : from ? `from ${shortDate(from)}` : to ? `until ${shortDate(to)}` : '');
+
+// Short text for a rule, e.g. "Not in this exam" or "Max 1 per session, 26 Dec to 31 Dec"
+export const deptRuleLabel = (rule) => {
+    const base = rule.mode === 'exclude' ? 'Not in this exam' : `Max ${rule.max || 1} per session`;
+    const range = dateRangeLabel(rule.from, rule.to);
+    return range ? `${rule.mode === 'exclude' ? 'Not on duty' : base}, ${range}` : base;
+};
+
+// ---- Faculty requests (per exam, approved by the Principal) ----
+// { facultyId: { from, to, semesters: [numbers], reason } }
+export const requestMap = (exam) => Object.fromEntries((exam?.facultyRequests || []).map(r => [r.facultyId, r]));
+
+// Can this person be given a duty on `date` in a session of `semester`?
+// - available only from/to: the date must be inside the window
+// - only these semesters: the session must be tagged with one of them (an untagged session is not allowed)
+export const requestAllows = (request, date, semester) => {
+    if (!request) return true;
+    if (request.from && date < request.from) return false;
+    if (request.to && date > request.to) return false;
+    if (request.semesters?.length) return request.semesters.includes(Number(semester));
+    return true;
+};
+
+// Short text for a request, e.g. "1 Jan to 15 Jan · Sem 5, 7"
+export const requestLabel = (r) => [
+    dateRangeLabel(r.from, r.to),
+    r.semesters?.length ? `Sem ${[...r.semesters].sort((a, b) => a - b).join(', ')}` : ''
+].filter(Boolean).join(' · ');
+
+export const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];

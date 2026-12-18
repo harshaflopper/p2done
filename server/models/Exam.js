@@ -31,6 +31,19 @@ const examSchema = new mongoose.Schema({
         department: { type: String, required: true, trim: true },
         mode: { type: String, enum: ['exclude', 'limit'], required: true },
         max: { type: Number, min: 1, default: 1 },
+        // Optional date range (YYYY-MM-DD); empty means the whole exam
+        from: { type: String, default: '' },
+        to: { type: String, default: '' },
+        reason: { type: String, trim: true, default: '' }
+    }],
+    // Approved requests of individual faculty for this exam (e.g. through the Principal):
+    // available only from/to, and/or only in sessions of these semesters.
+    // People with a request may be given duties on back-to-back days.
+    facultyRequests: [{
+        facultyId: { type: String, required: true },
+        from: { type: String, default: '' },
+        to: { type: String, default: '' },
+        semesters: [{ type: Number, min: 1, max: 8 }],
         reason: { type: String, trim: true, default: '' }
     }],
     // An admin can unlock a completed exam to correct it

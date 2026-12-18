@@ -8,6 +8,8 @@ const { examStats, withStatus } = require('../utils/examHelper');
 const { OFFICIAL_DEPARTMENTS } = require('../config/departments');
 
 const YEAR_PATTERN = /^\d{4}-\d{2}$/;
+// A date as YYYY-MM-DD, or '' when missing or malformed
+const cleanDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
 const nextYearLabel = (label) => {
     const start = parseInt(label.slice(0, 4), 10) + 1;
     return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
@@ -193,9 +195,39 @@ exports.setDeptRules = async (req, res) => {
             const mode = r.mode === 'exclude' ? 'exclude' : r.mode === 'limit' ? 'limit' : null;
             if (!mode) continue;
             const max = Math.min(50, Math.max(1, parseInt(r.max, 10) || 1));
-            byDept.set(department, { department, mode, max, reason: String(r.reason || '').trim().slice(0, 200) });
+            let from = cleanDate(r.from), to = cleanDate(r.to);
+            if (from && to && from > to) [from, to] = [to, from];
+            byDept.set(department, { department, mode, max, from, to, reason: String(r.reason || '').trim().slice(0, 200) });
         }
         await Exam.updateOne({ _id: exam._id }, { $set: { deptRules: [...byDept.values()] } });
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+
+// @desc    Replace the approved faculty requests of an exam
+// @route   PUT /api/exams/:id/requests   body: { facultyRequests: [{ facultyId, from, to, semesters, reason }] }
+// @access  Private/Admin
+exports.setFacultyRequests = async (req, res) => {
+    try {
+        const exam = await Exam.findById(req.params.id).lean();
+        if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        const stats = await examStats([exam._id]);
+        if (!withStatus(exam, stats).editable) {
+            return res.status(403).json({ msg: `${exam.name} is completed and read-only. Unlock it on the Home page to change it.` });
+        }
+        const input = Array.isArray(req.body.facultyRequests) ? req.body.facultyRequests : [];
+        const ids = new Set((await Faculty.find({}, '_id').lean()).map(f => String(f._id)));
+        const byPerson = new Map(); // one request per person, the last one wins
+        for (const r of input) {
+            const facultyId = String(r.facultyId || '');
+            if (!ids.has(facultyId)) continue;
+            let from = cleanDate(r.from), to = cleanDate(r.to);
+            if (from && to && from > to) [from, to] = [to, from];
+            const semesters = [...new Set((Array.isArray(r.semesters) ? r.semesters : []).map(Number).filter(n => n >= 1 && n <= 8))].sort();
+            if (!from && !to && semesters.length === 0) continue; // nothing to apply
+            byPerson.set(facultyId, { facultyId, from, to, semesters, reason: String(r.reason || '').trim().slice(0, 200) });
+        }
+        await Exam.updateOne({ _id: exam._id }, { $set: { facultyRequests: [...byPerson.values()] } });
         res.json({ exams: await listExams(exam.academicYear) });
     } catch (err) { fail(res, err); }
 };

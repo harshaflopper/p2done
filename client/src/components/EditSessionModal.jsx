@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef, useContext } from 'react';
 import axios from 'axios';
 import SearchSelect from './SearchSelect';
 import ExamContext from '../context/ExamContext';
-import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey, deptRuleIssues } from '../utils/sessionEditChecks';
-import { deptRuleMap } from '../utils/examUtils';
+import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey, deptRuleIssues, requestIssues } from '../utils/sessionEditChecks';
+import { deptRuleMap, requestMap } from '../utils/examUtils';
 
 const AVAILABLE_ROOMS = [
     'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
@@ -161,7 +161,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
 
     // Free faculty who can take the selected slot, and the chosen replacement
     const freeCandidates = isSwapMode && selectedPerson && editMode === 'replace'
-        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role, selectedExam?.leaves, deptRuleMap(selectedExam), selectedPerson.person)
+        ? freeFacultyFor(localData, allFaculty, selectedPerson.date, selectedPerson.session, selectedPerson.role, selectedExam?.leaves, deptRuleMap(selectedExam), selectedPerson.person, requestMap(selectedExam))
         : [];
     const replaceCandidate = freeCandidates.find(c => c.faculty._id === replaceFacultyId) || null;
 
@@ -185,9 +185,11 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
     };
     // A swap must not break the exam's department rules (rule breaks already there are not blamed on it)
     const examDeptRules = deptRuleMap(selectedExam);
+    const examRequests = requestMap(selectedExam);
+    const ruleIssues = (data, sessions) => [...deptRuleIssues(data, examDeptRules, sessions), ...requestIssues(data, examRequests, sessions)];
     const newRuleIssues = (after, sessions) => {
-        const before = deptRuleIssues(localData, examDeptRules, sessions).map(i => i.text);
-        return deptRuleIssues(after, examDeptRules, sessions).filter(i => !before.includes(i.text));
+        const before = ruleIssues(localData, sessions).map(i => i.text);
+        return ruleIssues(after, sessions).filter(i => !before.includes(i.text));
     };
     const swapIssues = selectedPerson && targetPerson
         ? (() => {

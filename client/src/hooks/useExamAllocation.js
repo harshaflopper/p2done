@@ -1,8 +1,10 @@
 import { useState, useCallback } from 'react';
-import { deptRuleAllows } from '../utils/examUtils';
+import { deptRuleAllows, ruleActiveOn, requestAllows } from '../utils/examUtils';
 
 const useExamAllocation = (facultyList) => {
     const [allocations, setAllocations] = useState({});
+    // People with an approved request (limited availability) may work on back-to-back days
+    let packedIds = new Set();
 
     // Helper: Check if faculty worked yesterday
     const workedYesterday = (profId, currentDateStr, currentAllocations) => {
@@ -21,12 +23,16 @@ const useExamAllocation = (facultyList) => {
     // yearBaseline: { facultyId: duties already done in other exams of this academic year }.
     // Each person starts from that count, so fairness carries across the whole year.
     // leaves: [{ facultyId, date, session: 'both' | 'morning' | 'afternoon' }] for this exam
-    // deptRules: { department: { mode: 'exclude' | 'limit', max } } for this exam (see utils/examUtils.js).
-    // Like leave, the rules only take people out of the candidate list; the scoring is unchanged.
-    const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = [], deptRules = {}) => {
-        const excludedByDept = currentFacultyList.filter(f => deptRules[f.department]?.mode === 'exclude');
-        const onLeave = (date, session) => [...excludedByDept, ...currentFacultyList.filter(f => leaves.some(l =>
-            l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)))];
+    // deptRules: { department: { mode: 'exclude' | 'limit', max, from, to } } for this exam (see utils/examUtils.js).
+    // requests: { facultyId: { from, to, semesters } } approved requests of individual faculty for this exam.
+    // Like leave, rules and requests only take people out of the candidate list; the scoring is unchanged,
+    // except that people with a request may work on back-to-back days (their available days are limited).
+    const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = [], deptRules = {}, requests = {}) => {
+        packedIds = new Set(Object.keys(requests));
+        const onLeave = (date, session) => currentFacultyList.filter(f =>
+            (deptRules[f.department]?.mode === 'exclude' && ruleActiveOn(deptRules[f.department], date)) ||
+            (requests[f._id] && !requestAllows(requests[f._id], date, config[date]?.[session]?.semester)) ||
+            leaves.some(l => l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)));
         // Deep copy faculty list to track local state (totalAllotments) during this run
         let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: yearBaseline[f._id] || 0 }));
         let newAllocations = {};
@@ -158,7 +164,7 @@ const useExamAllocation = (facultyList) => {
                 score += 50000;
             }
 
-            if (workedYesterday(f._id, date, currentAllocations)) {
+            if (!packedIds.has(f._id) && workedYesterday(f._id, date, currentAllocations)) {
                 score += 500;
             }
 
@@ -191,7 +197,7 @@ const useExamAllocation = (facultyList) => {
         // In each step, we look at the 'best' remaining candidates
         for (let i = 0; i < count; i++) {
             // Department limit reached in this session: those people cannot be picked (hard rule, like leave)
-            candidates = candidates.filter(c => deptRuleAllows(deptRules, c.department, [...alreadyInSession, ...selected]));
+            candidates = candidates.filter(c => deptRuleAllows(deptRules, c.department, [...alreadyInSession, ...selected], date));
             if (candidates.length === 0) break;
 
             // Strategy:

@@ -2,7 +2,7 @@
 // member, and checking that a change does not create a duty clash.
 // sessionData shape: { date: { morning|afternoon: { deputies: [], invigilators: [] } } }
 
-import { deptRuleAllows } from './examUtils';
+import { deptRuleAllows, ruleActiveOn, requestAllows } from './examUtils';
 
 const SESSIONS = ['morning', 'afternoon'];
 const listKeyFor = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
@@ -112,7 +112,9 @@ const shiftDate = (dateStr, days) => {
 // not on leave and not blocked by the exam's department rules.
 // Sorted so those free all day and with fewest duties come first.
 // replacing: the person now in the slot (they leave it, so they do not count toward a department limit)
-export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [], deptRules = {}, replacing = null) => {
+// requests: { facultyId: { from, to, semesters } } approved faculty requests of the exam
+export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [], deptRules = {}, replacing = null, requests = {}) => {
+    const semester = data[date]?.[session]?.examInfo?.semester;
     const sessionPeople = peopleIn(data, date, session);
     const inSession = new Set(sessionPeople.map(personKey));
     const leavingIndex = replacing ? sessionPeople.findIndex(p => personKey(p) === personKey(replacing)) : -1;
@@ -127,7 +129,9 @@ export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [
         // Not those on leave in this session
         .filter(f => !leaves.some(l => l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)))
         // Not those whose department is excluded from this exam or already at its limit in this session
-        .filter(f => deptRuleAllows(deptRules, f.department, staying))
+        .filter(f => deptRuleAllows(deptRules, f.department, staying, date))
+        // Not those whose approved request rules out this date or this semester
+        .filter(f => requestAllows(requests[f._id], date, semester))
         .map(f => {
             const key = personKey(f);
             const nameKey = `name:${normalize(f.name)}`;
@@ -163,11 +167,29 @@ export const deptRuleIssues = (data, deptRules, sessions) => {
         });
         Object.entries(counts).forEach(([dept, n]) => {
             const rule = deptRules?.[dept];
-            if (!rule) return;
+            if (!rule || !ruleActiveOn(rule, date)) return;
             if (rule.mode === 'exclude') {
                 issues.push({ level: 'error', text: `${dept} is not in this exam (department rule), but has ${n} on duty in ${date} ${session.toUpperCase()}.` });
             } else if (n > (rule.max || 1)) {
                 issues.push({ level: 'error', text: `${dept} may have at most ${rule.max || 1} per session, but would have ${n} in ${date} ${session.toUpperCase()}.` });
+            }
+        });
+    });
+    return issues;
+};
+
+// People placed in a session their approved request rules out: [{ level: 'error', text }]
+export const requestIssues = (data, requests, sessions) => {
+    const issues = [];
+    const seen = new Set();
+    sessions.forEach(({ date, session }) => {
+        const key = `${date}|${session}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const semester = data[date]?.[session]?.examInfo?.semester;
+        peopleIn(data, date, session).forEach(p => {
+            if (p._id && !requestAllows(requests?.[p._id], date, semester)) {
+                issues.push({ level: 'error', text: `${p.name} has an approved request that rules out ${date} ${session.toUpperCase()}.` });
             }
         });
     });

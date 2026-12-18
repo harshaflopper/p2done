@@ -13,6 +13,8 @@ const DeptRulesModal = ({ isOpen, onClose, exam, faculty, readOnly, onChanged })
     const [department, setDepartment] = useState('');
     const [mode, setMode] = useState('limit');
     const [max, setMax] = useState(1);
+    const [from, setFrom] = useState('');
+    const [to, setTo] = useState('');
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -42,12 +44,15 @@ const DeptRulesModal = ({ isOpen, onClose, exam, faculty, readOnly, onChanged })
     const add = async () => {
         if (!department) { setError('Choose a department.'); return; }
         const n = Math.max(1, parseInt(max, 10) || 1);
+        if (from && to && from > to) { setError('The "to" date is before the "from" date.'); return; }
         // A new rule for the same department replaces the old one
         const kept = rules.filter(r => r.department !== department);
-        if (await save([...kept, { department, mode, max: n, reason: reason.trim() }])) {
+        if (await save([...kept, { department, mode, max: n, from, to, reason: reason.trim() }])) {
             setDepartment('');
             setMode('limit');
             setMax(1);
+            setFrom('');
+            setTo('');
             setReason('');
         }
     };
@@ -92,6 +97,15 @@ const DeptRulesModal = ({ isOpen, onClose, exam, faculty, readOnly, onChanged })
                                         per session
                                     </label>
                                 )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[10px] font-black uppercase tracking-widest text-retro-secondary">Only between</span>
+                                <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Rule from"
+                                    className="px-3 py-1.5 rounded-lg border-2 border-retro-dark/25 bg-white font-bold text-xs" />
+                                <span className="text-xs font-bold">and</span>
+                                <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="Rule to"
+                                    className="px-3 py-1.5 rounded-lg border-2 border-retro-dark/25 bg-white font-bold text-xs" />
+                                <span className="text-[11px] font-bold text-retro-secondary">(leave empty for the whole exam)</span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                                 <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Reason, e.g. letter from HoD dated 08/12/2026 (optional)"
