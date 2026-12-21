@@ -1,10 +1,8 @@
 import { useState, useCallback } from 'react';
-import { deptRuleAllows, ruleActiveOn, requestAllows } from '../utils/examUtils';
+import { deptRuleAllows, ruleActiveOn, requestAllows, sessionSemesters, deputiesFor } from '../utils/examUtils';
 
 const useExamAllocation = (facultyList) => {
     const [allocations, setAllocations] = useState({});
-    // People with an approved request (limited availability) may work on back-to-back days
-    let packedIds = new Set();
 
     // Helper: Check if faculty worked yesterday
     const workedYesterday = (profId, currentDateStr, currentAllocations) => {
@@ -28,10 +26,11 @@ const useExamAllocation = (facultyList) => {
     // Like leave, rules and requests only take people out of the candidate list; the scoring is unchanged,
     // except that people with a request may work on back-to-back days (their available days are limited).
     const startAllocation = (config, currentFacultyList, yearBaseline = {}, leaves = [], deptRules = {}, requests = {}) => {
-        packedIds = new Set(Object.keys(requests));
+        // People with an approved request (limited availability) may work on back-to-back days
+        const packedIds = new Set(Object.keys(requests));
         const onLeave = (date, session) => currentFacultyList.filter(f =>
             (deptRules[f.department]?.mode === 'exclude' && ruleActiveOn(deptRules[f.department], date)) ||
-            (requests[f._id] && !requestAllows(requests[f._id], date, config[date]?.[session]?.semester)) ||
+            (requests[f._id] && !requestAllows(requests[f._id], date, sessionSemesters(config[date]?.[session]))) ||
             leaves.some(l => l.facultyId === f._id && l.date === date && (l.session === 'both' || l.session === session)));
         // Deep copy faculty list to track local state (totalAllotments) during this run
         let workingFaculty = currentFacultyList.map(f => ({ ...f, totalAllotments: yearBaseline[f._id] || 0 }));
@@ -45,8 +44,7 @@ const useExamAllocation = (facultyList) => {
             };
 
             // --- AM SESSION ---
-            const amRooms = config[date].morning?.rooms || 0;
-            const amProfsNeeded = Math.ceil(amRooms / 7);
+            const amProfsNeeded = deputiesFor(config[date].morning); // one per 7 rooms unless set by hand
             const amNonProfsNeeded = (config[date].morning?.rooms || 0) + (config[date].morning?.relievers || 0);
 
             // Allocate AM Deputies (Professors)
@@ -57,7 +55,7 @@ const useExamAllocation = (facultyList) => {
                 amProfsNeeded,
                 onLeave(date, 'morning'),
                 newAllocations,
-                deptRules, []
+                deptRules, [], packedIds
             );
 
             // Allocate AM Invigilators (Non-Professors)
@@ -68,15 +66,14 @@ const useExamAllocation = (facultyList) => {
                 amNonProfsNeeded,
                 [...amDeputies, ...onLeave(date, 'morning')], // Exclude AM Deputies and leave
                 newAllocations,
-                deptRules, amDeputies
+                deptRules, amDeputies, packedIds
             );
 
             newAllocations[date].morning.deputies = amDeputies;
             newAllocations[date].morning.invigilators = amInvigilators;
 
             // --- PM SESSION ---
-            const pmRooms = config[date].afternoon?.rooms || 0;
-            const pmProfsNeeded = Math.ceil(pmRooms / 7);
+            const pmProfsNeeded = deputiesFor(config[date].afternoon);
             const pmNonProfsNeeded = (config[date].afternoon?.rooms || 0) + (config[date].afternoon?.relievers || 0);
 
             // Exclude AM workers from PM
@@ -90,7 +87,7 @@ const useExamAllocation = (facultyList) => {
                 pmProfsNeeded,
                 [...amWorkers, ...onLeave(date, 'afternoon')],
                 newAllocations,
-                deptRules, []
+                deptRules, [], packedIds
             );
 
             // Allocate PM Invigilators
@@ -101,7 +98,7 @@ const useExamAllocation = (facultyList) => {
                 pmNonProfsNeeded,
                 [...amWorkers, ...pmDeputies, ...onLeave(date, 'afternoon')],
                 newAllocations,
-                deptRules, pmDeputies
+                deptRules, pmDeputies, packedIds
             );
 
             newAllocations[date].afternoon.deputies = pmDeputies;
@@ -132,7 +129,7 @@ const useExamAllocation = (facultyList) => {
 
     // deptRules / alreadyInSession: department limits count everyone in the session,
     // deputies and invigilators together
-    const allocateSession = (allFaculty, date, type, count, excludeList, currentAllocations, deptRules = {}, alreadyInSession = []) => {
+    const allocateSession = (allFaculty, date, type, count, excludeList, currentAllocations, deptRules = {}, alreadyInSession = [], packedIds = new Set()) => {
         if (count === 0) return [];
 
         const excludeIds = new Set(excludeList.map(f => f._id));

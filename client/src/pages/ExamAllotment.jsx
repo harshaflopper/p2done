@@ -11,7 +11,7 @@ import LeaveModal from '../components/LeaveModal';
 import DeptRulesModal from '../components/DeptRulesModal';
 import FacultyRequestsModal from '../components/FacultyRequestsModal';
 import ExamContext from '../context/ExamContext';
-import { yearBaseline, isOnLeave, deptRuleMap, deptRuleLabel, requestMap, SEMESTERS } from '../utils/examUtils';
+import { yearBaseline, isOnLeave, deptRuleMap, deptRuleLabel, requestMap, SEMESTERS, sessionSemesters, roomsFromIntake, defaultRelievers, defaultDeputies, deputiesFor } from '../utils/examUtils';
 
 // 'YYYY-MM-DD' as a local date (new Date('YYYY-MM-DD') would be UTC)
 const parseDay = (d) => new Date(`${d}T00:00:00`);
@@ -69,7 +69,9 @@ const ExamAllotmentPage = () => {
                             restoredConfig[date][session] = {
                                 rooms: sData.examInfo?.rooms || 0,
                                 relievers: sData.examInfo?.relievers || 0,
-                                semester: sData.examInfo?.semester || '',
+                                intake: sData.examInfo?.intake || '',
+                                deputies: sData.examInfo?.deputiesManual ? sData.examInfo.deputies : undefined,
+                                semesters: sessionSemesters(sData.examInfo),
                                 roomsPerProf: 7, // Default/Assumed
                                 required: (sData.examInfo?.rooms || 0) + (sData.examInfo?.relievers || 0)
                             };
@@ -213,7 +215,10 @@ const ExamAllotmentPage = () => {
                         examInfo: {
                             rooms: cfg[date][session]?.rooms || 0,
                             relievers: cfg[date][session]?.relievers || 0,
-                            semester: cfg[date][session]?.semester || ''
+                            deputies: deputiesFor(cfg[date][session]),
+                            deputiesManual: Number.isInteger(cfg[date][session]?.deputies),
+                            intake: cfg[date][session]?.intake || '',
+                            semesters: sessionSemesters(cfg[date][session])
                         },
                         deputies: allocs[date][session].deputies || [],
                         invigilators: allocs[date][session].invigilators || []
@@ -275,7 +280,7 @@ const ExamAllotmentPage = () => {
     const sessionNeeds = (date, session) => {
         const c = config[date]?.[session] || {};
         const rooms = c.rooms || 0;
-        return { rooms, deputies: Math.ceil(rooms / 7), invigilators: rooms + (c.relievers || 0) };
+        return { rooms, deputies: deputiesFor(c), invigilators: rooms > 0 ? rooms + (c.relievers || 0) : 0 };
     };
 
     const totals = dates.reduce((t, date) => {
@@ -332,26 +337,56 @@ const ExamAllotmentPage = () => {
         setStep(3);
     };
 
-    const relieversFor = (rooms) => Math.ceil((rooms / 5) + (rooms * 0.1));
-
-    const handleRoomChange = (date, session, value) => {
-        const rooms = Math.max(0, parseInt(value) || 0);
+    // Change one session's settings
+    const updateSession = (date, session, patch) => {
         setConfig(prev => ({
             ...prev,
-            [date]: {
-                ...prev[date],
-                [session]: { ...prev[date][session], rooms, relievers: relieversFor(rooms) }
-            }
+            [date]: { ...prev[date], [session]: { ...prev[date][session], ...patch } }
         }));
         if (hasAllocations) setAllocStale(true);
     };
 
-    // Which semester writes in a session (one semester per session); used by faculty requests
-    const handleSemesterChange = (date, session, value) => {
-        setConfig(prev => ({
-            ...prev,
-            [date]: { ...prev[date], [session]: { ...prev[date][session], semester: value ? Number(value) : '' } }
-        }));
+    // Rooms typed directly: relievers and DCS go back to the formula, the intake no longer applies
+    const handleRoomChange = (date, session, value) => {
+        const rooms = Math.max(0, parseInt(value) || 0);
+        updateSession(date, session, { rooms, relievers: defaultRelievers(rooms), deputies: undefined, intake: '' });
+    };
+
+    // Intake (students): rooms = intake / 24, rounded up
+    const handleIntakeChange = (date, session, value) => {
+        const intake = Math.max(0, parseInt(value) || 0);
+        const rooms = roomsFromIntake(intake);
+        updateSession(date, session, { intake: intake || '', rooms, relievers: defaultRelievers(rooms), deputies: undefined });
+    };
+
+    // DCS or relievers changed by hand for one session
+    const handleDeputiesChange = (date, session, value) => {
+        const rooms = config[date]?.[session]?.rooms || 0;
+        const n = value === '' ? undefined : Math.max(0, parseInt(value) || 0);
+        updateSession(date, session, { deputies: n === defaultDeputies(rooms) ? undefined : n });
+    };
+    const handleRelieversChange = (date, session, value) => {
+        updateSession(date, session, { relievers: Math.max(0, parseInt(value) || 0) });
+    };
+
+    // Semesters writing in a session (several for mixed sessions); used by faculty requests
+    const toggleSemester = (date, session, n) => {
+        const cur = sessionSemesters(config[date]?.[session]);
+        const next = cur.includes(n) ? cur.filter(x => x !== n) : [...cur, n].sort((a, b) => a - b);
+        updateSession(date, session, { semesters: next, semester: undefined });
+    };
+    // Use one session's semesters for every morning (or every afternoon) session with an exam
+    const copySemesters = (date, session) => {
+        const sems = sessionSemesters(config[date]?.[session]);
+        setConfig(prev => {
+            const next = { ...prev };
+            dates.forEach(d => {
+                if ((next[d]?.[session]?.rooms || 0) > 0) {
+                    next[d] = { ...next[d], [session]: { ...next[d][session], semesters: sems, semester: undefined } };
+                }
+            });
+            return next;
+        });
         if (hasAllocations) setAllocStale(true);
     };
 
@@ -364,8 +399,8 @@ const ExamAllotmentPage = () => {
             const next = { ...prev };
             dates.forEach(date => {
                 next[date] = { ...next[date] };
-                if (am !== null) next[date].morning = { ...next[date].morning, rooms: am, relievers: relieversFor(am) };
-                if (pm !== null) next[date].afternoon = { ...next[date].afternoon, rooms: pm, relievers: relieversFor(pm) };
+                if (am !== null) next[date].morning = { ...next[date].morning, rooms: am, relievers: defaultRelievers(am), deputies: undefined, intake: '' };
+                if (pm !== null) next[date].afternoon = { ...next[date].afternoon, rooms: pm, relievers: defaultRelievers(pm), deputies: undefined, intake: '' };
             });
             return next;
         });
@@ -463,7 +498,7 @@ const ExamAllotmentPage = () => {
     // Semester requests can only be checked in sessions that have a semester set
     const semesterRequests = facultyRequests.filter(r => r.semesters?.length).length;
     const untaggedSessions = dates.reduce((n, d) => n + ['morning', 'afternoon']
-        .filter(s => (config[d]?.[s]?.rooms || 0) > 0 && !config[d]?.[s]?.semester).length, 0);
+        .filter(s => (config[d]?.[s]?.rooms || 0) > 0 && sessionSemesters(config[d]?.[s]).length === 0).length, 0);
 
     const STEPS = [
         { n: 1, label: 'Dates', hint: dates.length ? `${dates.length} day${dates.length === 1 ? '' : 's'}` : 'Pick the days' },
@@ -587,60 +622,106 @@ const ExamAllotmentPage = () => {
                                 </button>
                             </div>
                         )}
+                        <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                             <thead>
                                 <tr className="text-[10px] font-black uppercase tracking-widest text-retro-secondary border-b-2 border-retro-dark/15">
-                                    <th className="px-5 py-2.5">Date</th>
-                                    <th className="px-5 py-2.5 text-retro-blue">Morning rooms</th>
-                                    <th className="px-5 py-2.5 text-retro-red">Afternoon rooms</th>
+                                    <th className="px-3 py-2.5">Session</th>
+                                    <th className="px-1 py-2.5" title="Number of students writing; rooms = students / 24, rounded up">Intake</th>
+                                    <th className="px-1 py-2.5">Rooms</th>
+                                    <th className="px-1 py-2.5" title="Deputy Chief Superintendents: one per 7 rooms unless changed">DCS</th>
+                                    <th className="px-1 py-2.5" title="Relievers: rooms / 5 + 10% of rooms, rounded up, unless changed">Relievers</th>
+                                    <th className="px-1 py-2.5" title="Semesters writing in this session; needed only for faculty with semester requests">Semesters</th>
+                                    <th className="px-3 py-2.5 text-right" title="Invigilators: rooms + relievers">Inv.</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-retro-dark/10">
+                            <tbody>
                                 {dates.map(date => {
                                     const short = shortDays.includes(date);
-                                    return (
-                                        <tr key={date} className={short ? 'bg-red-50' : ''}>
-                                            <td className="px-5 py-2.5 whitespace-nowrap">
-                                                <span className="font-black text-sm">{parseDay(date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-                                                {short && <span className="ml-2 text-[10px] font-black text-retro-red uppercase">Not enough faculty</span>}
-                                            </td>
-                                            {['morning', 'afternoon'].map(s => {
-                                                const n = sessionNeeds(date, s);
-                                                const am = s === 'morning';
-                                                return (
-                                                    <td key={s} className="px-5 py-2.5">
-                                                        <div className="flex items-center gap-3">
-                                                            <input
-                                                                type="number" min="0"
-                                                                disabled={isReadOnly}
-                                                                aria-label={`${am ? 'AM' : 'PM'} rooms on ${date}`}
-                                                                className={`w-16 px-2 py-1.5 rounded-lg border-2 outline-none font-bold text-sm text-center bg-white disabled:bg-slate-50 ${am ? 'border-retro-blue/30 focus:border-retro-blue' : 'border-retro-red/30 focus:border-retro-red'}`}
-                                                                value={config[date]?.[s]?.rooms || ''}
-                                                                placeholder="0"
-                                                                onChange={(e) => handleRoomChange(date, s, e.target.value)}
-                                                            />
-                                                            <select
-                                                                disabled={isReadOnly || n.rooms === 0}
-                                                                aria-label={`${am ? 'AM' : 'PM'} semester on ${date}`}
-                                                                value={config[date]?.[s]?.semester || ''}
-                                                                onChange={(e) => handleSemesterChange(date, s, e.target.value)}
-                                                                className="px-1.5 py-1.5 rounded-lg border-2 border-retro-dark/20 bg-white font-bold text-xs disabled:opacity-40"
-                                                            >
-                                                                <option value="">Sem</option>
-                                                                {SEMESTERS.map(k => <option key={k} value={k}>Sem {k}</option>)}
-                                                            </select>
-                                                            <span className="text-[11px] font-bold text-retro-secondary whitespace-nowrap">
-                                                                {n.rooms > 0 ? `${n.deputies} dep · ${n.invigilators} inv` : 'No exam'}
-                                                            </span>
+                                    return ['morning', 'afternoon'].map(s => {
+                                        const n = sessionNeeds(date, s);
+                                        const c = config[date]?.[s] || {};
+                                        const am = s === 'morning';
+                                        const sems = sessionSemesters(c);
+                                        const off = isReadOnly || n.rooms === 0;
+                                        const num = `px-1 py-1.5 rounded-lg border-2 outline-none font-bold text-sm text-center bg-white disabled:bg-slate-50 disabled:opacity-60`;
+                                        return (
+                                            <tr key={`${date}-${s}`} className={`${am ? 'border-t-2 border-retro-dark/15' : 'border-t border-retro-dark/5'} ${short ? 'bg-red-50' : ''}`}>
+                                                <td className="px-3 py-2 whitespace-nowrap">
+                                                    {am && (
+                                                        <div className="font-black text-sm">
+                                                            {parseDay(date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+                                                            {short && <span className="ml-2 text-[10px] font-black text-retro-red uppercase">Not enough faculty</span>}
                                                         </div>
-                                                    </td>
-                                                );
-                                            })}
-                                        </tr>
-                                    );
+                                                    )}
+                                                    <span className={`text-[10px] font-black uppercase tracking-wider ${am ? 'text-retro-blue' : 'text-retro-red'}`}>{am ? 'Morning' : 'Afternoon'}</span>
+                                                </td>
+                                                <td className="px-1 py-2">
+                                                    <input type="number" min="0" disabled={isReadOnly} placeholder="-"
+                                                        aria-label={`${am ? 'AM' : 'PM'} intake on ${date}`}
+                                                        value={c.intake || ''}
+                                                        onChange={(e) => handleIntakeChange(date, s, e.target.value)}
+                                                        className={`w-14 ${num} ${am ? 'border-retro-blue/30 focus:border-retro-blue' : 'border-retro-red/30 focus:border-retro-red'}`} />
+                                                </td>
+                                                <td className="px-1 py-2">
+                                                    <input type="number" min="0" disabled={isReadOnly} placeholder="0"
+                                                        aria-label={`${am ? 'AM' : 'PM'} rooms on ${date}`}
+                                                        value={c.rooms || ''}
+                                                        onChange={(e) => handleRoomChange(date, s, e.target.value)}
+                                                        className={`w-14 ${num} ${am ? 'border-retro-blue/30 focus:border-retro-blue' : 'border-retro-red/30 focus:border-retro-red'}`} />
+                                                </td>
+                                                <td className="px-1 py-2">
+                                                    <input type="number" min="0" disabled={off}
+                                                        aria-label={`${am ? 'AM' : 'PM'} deputies on ${date}`}
+                                                        value={n.rooms > 0 ? n.deputies : ''}
+                                                        onChange={(e) => handleDeputiesChange(date, s, e.target.value)}
+                                                        className={`w-11 ${num} ${Number.isInteger(c.deputies) ? 'border-amber-500' : 'border-retro-dark/20'}`}
+                                                        title={Number.isInteger(c.deputies) ? `Changed by hand (formula: ${defaultDeputies(n.rooms)})` : 'One per 7 rooms'} />
+                                                </td>
+                                                <td className="px-1 py-2">
+                                                    <input type="number" min="0" disabled={off}
+                                                        aria-label={`${am ? 'AM' : 'PM'} relievers on ${date}`}
+                                                        value={n.rooms > 0 ? (c.relievers ?? 0) : ''}
+                                                        onChange={(e) => handleRelieversChange(date, s, e.target.value)}
+                                                        className={`w-11 ${num} ${n.rooms > 0 && (c.relievers ?? 0) !== defaultRelievers(n.rooms) ? 'border-amber-500' : 'border-retro-dark/20'}`}
+                                                        title={`Formula: ${defaultRelievers(n.rooms)}`} />
+                                                </td>
+                                                <td className="px-1 py-2">
+                                                    <div className="flex items-center gap-0.5">
+                                                        {SEMESTERS.map(k => (
+                                                            <button key={k} type="button" disabled={off}
+                                                                onClick={() => toggleSemester(date, s, k)}
+                                                                aria-label={`${am ? 'AM' : 'PM'} ${date} semester ${k}`}
+                                                                aria-pressed={sems.includes(k)}
+                                                                className={`w-5 h-7 rounded border text-[11px] font-black disabled:opacity-30 ${sems.includes(k) ? 'bg-retro-blue text-white border-retro-dark' : 'bg-white border-retro-dark/20 hover:border-retro-dark'}`}>
+                                                                {k}
+                                                            </button>
+                                                        ))}
+                                                        {!off && sems.length > 0 && (
+                                                            <button type="button" onClick={() => copySemesters(date, s)}
+                                                                title={`Use these semesters for every ${am ? 'morning' : 'afternoon'} session`}
+                                                                aria-label={`Copy semesters to every ${am ? 'morning' : 'afternoon'} session`}
+                                                                className="ml-0.5 w-6 h-7 rounded border border-retro-dark/20 hover:border-retro-dark bg-white text-xs">
+                                                                <i className="bi bi-arrow-down-short"></i>
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-3 py-2 text-right text-xs font-bold text-retro-secondary whitespace-nowrap">
+                                                    {n.rooms > 0 ? <span className="font-black text-retro-dark">{n.invigilators}</span> : 'No exam'}
+                                                </td>
+                                            </tr>
+                                        );
+                                    });
                                 })}
                             </tbody>
                         </table>
+                        </div>
+                        {!isReadOnly && (
+                            <p className="px-5 py-2.5 border-t-2 border-retro-dark/10 text-[11px] font-bold text-retro-secondary">
+                                Type the intake to get rooms (students / 24, rounded up), or type rooms directly. DCS and relievers follow the formula; change them if needed (changed values are outlined). Tick the semesters writing in each session; mixed sessions can have several.
+                            </p>
+                        )}
                     </div>
 
                     {/* Needed vs available */}

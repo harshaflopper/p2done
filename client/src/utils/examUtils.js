@@ -86,15 +86,44 @@ export const deptRuleLabel = (rule) => {
 // { facultyId: { from, to, semesters: [numbers], reason } }
 export const requestMap = (exam) => Object.fromEntries((exam?.facultyRequests || []).map(r => [r.facultyId, r]));
 
-// Can this person be given a duty on `date` in a session of `semester`?
+// Semesters writing in a session: examInfo/config { semesters: [..] }, or the older single { semester }
+export const sessionSemesters = (info) => {
+    if (Array.isArray(info?.semesters)) return info.semesters.map(Number).filter(n => n >= 1 && n <= 8);
+    return info?.semester ? [Number(info.semester)] : [];
+};
+
+// Can this person be given a duty on `date` in a session where `semesters` are writing?
 // - available only from/to: the date must be inside the window
-// - only these semesters: the session must be tagged with one of them (an untagged session is not allowed)
-export const requestAllows = (request, date, semester) => {
+// - only these semesters: EVERY semester of the session must be allowed (strict: a mixed session
+//   with one disallowed semester is ruled out), and an untagged session is not allowed
+// `semesters` may be an array or a single semester number.
+export const requestAllows = (request, date, semesters) => {
     if (!request) return true;
     if (request.from && date < request.from) return false;
     if (request.to && date > request.to) return false;
-    if (request.semesters?.length) return request.semesters.includes(Number(semester));
+    if (request.semesters?.length) {
+        const list = Array.isArray(semesters) ? semesters : (semesters ? [Number(semesters)] : []);
+        return list.length > 0 && list.every(s => request.semesters.includes(Number(s)));
+    }
     return true;
+};
+
+// ---- Staff needed in a session ----
+// Students per hall: rooms = intake / 24, always rounded up
+export const STUDENTS_PER_ROOM = 24;
+export const roomsFromIntake = (intake) => {
+    const n = parseInt(intake, 10);
+    return n > 0 ? Math.ceil(n / STUDENTS_PER_ROOM) : 0;
+};
+// Default relievers and deputies (DCS) for a number of rooms; both can be changed per session
+export const defaultRelievers = (rooms) => (rooms > 0 ? Math.ceil((rooms / 5) + (rooms * 0.1)) : 0);
+export const defaultDeputies = (rooms) => (rooms > 0 ? Math.ceil(rooms / 7) : 0);
+// Deputies of a session: the number set by hand, else one per seven rooms
+export const deputiesFor = (info) => {
+    const rooms = info?.rooms || 0;
+    if (rooms === 0) return 0;
+    const set = info?.deputies;
+    return Number.isInteger(set) && set >= 0 ? set : defaultDeputies(rooms);
 };
 
 // Short text for a request, e.g. "1 Jan to 15 Jan · Sem 5, 7"

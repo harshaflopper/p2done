@@ -2,7 +2,7 @@
 // member, and checking that a change does not create a duty clash.
 // sessionData shape: { date: { morning|afternoon: { deputies: [], invigilators: [] } } }
 
-import { deptRuleAllows, ruleActiveOn, requestAllows } from './examUtils';
+import { deptRuleAllows, ruleActiveOn, requestAllows, sessionSemesters } from './examUtils';
 
 const SESSIONS = ['morning', 'afternoon'];
 const listKeyFor = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
@@ -114,7 +114,7 @@ const shiftDate = (dateStr, days) => {
 // replacing: the person now in the slot (they leave it, so they do not count toward a department limit)
 // requests: { facultyId: { from, to, semesters } } approved faculty requests of the exam
 export const freeFacultyFor = (data, allFaculty, date, session, role, leaves = [], deptRules = {}, replacing = null, requests = {}) => {
-    const semester = data[date]?.[session]?.examInfo?.semester;
+    const semester = sessionSemesters(data[date]?.[session]?.examInfo);
     const sessionPeople = peopleIn(data, date, session);
     const inSession = new Set(sessionPeople.map(personKey));
     const leavingIndex = replacing ? sessionPeople.findIndex(p => personKey(p) === personKey(replacing)) : -1;
@@ -186,7 +186,7 @@ export const requestIssues = (data, requests, sessions) => {
         const key = `${date}|${session}`;
         if (seen.has(key)) return;
         seen.add(key);
-        const semester = data[date]?.[session]?.examInfo?.semester;
+        const semester = sessionSemesters(data[date]?.[session]?.examInfo);
         peopleIn(data, date, session).forEach(p => {
             if (p._id && !requestAllows(requests?.[p._id], date, semester)) {
                 issues.push({ level: 'error', text: `${p.name} has an approved request that rules out ${date} ${session.toUpperCase()}.` });
