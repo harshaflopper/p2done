@@ -9,6 +9,26 @@ export const ROOM_LIST = [
     'CHL201', 'CHL202', 'CHL203', 'CHL204'
 ];
 
+// One reliever for every 5 rooms, rounded up. Sessions of up to 3 rooms have only a spare person.
+export const ROOMS_PER_RELIEVER = 5;
+const relieversFor = (rooms) => (rooms > 3 ? Math.ceil(rooms / ROOMS_PER_RELIEVER) : 0);
+
+// Places in list order for a session: 'Room', 'Reliever' or 'Extra', one per person.
+// Rooms are shared evenly between the relievers (8 rooms: 4 + reliever, 4 + reliever) and whoever is
+// left is extra. With too few people, rooms are filled first and the relievers there are share them.
+export const seatPlan = (rooms, people) => {
+    const halls = Math.min(rooms, people, ROOM_LIST.length);
+    const relievers = Math.min(relieversFor(halls), people - halls);
+    const groups = Math.max(1, relievers);
+    const plan = [];
+    for (let g = 0; g < groups; g++) {
+        const size = Math.floor(halls / groups) + (g < halls % groups ? 1 : 0);
+        plan.push(...Array(size).fill('Room'));
+        if (g < relievers) plan.push('Reliever');
+    }
+    return [...plan, ...Array(people - plan.length).fill('Extra')];
+};
+
 // A session needs rooms when any invigilator has none (blank). 'Unassigned' is set by hand and is left alone.
 export const needsRooms = (sessionInfo) =>
     (sessionInfo?.invigilators || []).some(inv => !String(inv.room || '').trim());
@@ -45,33 +65,11 @@ export const performAllocation = (data, onlyMissing = false) => {
                     console.warn(`Warning: No rooms configured for ${date} ${session}. All will be Extra.`);
                 }
 
-                let i = 0; // invigilator index
+                // Give each person the next hall, or the reliever / extra place, in list order
                 let r = 0; // room index (from ROOM_LIST)
-                let allocated = 0;
-
-                while (allocated < numberOfRooms && r < ROOM_LIST.length && i < invigilators.length) {
-                    // Allocate up to 5 Rooms
-                    for (let c = 0; c < 5; c++) {
-                        if (allocated < numberOfRooms && r < ROOM_LIST.length && i < invigilators.length) {
-                            invigilators[i].room = ROOM_LIST[r];
-                            i++;
-                            r++;
-                            allocated++;
-                        }
-                    }
-
-                    // Allocate 1 Reliever
-                    if (i < invigilators.length && allocated < numberOfRooms) {
-                        invigilators[i].room = 'Reliever';
-                        i++;
-                    }
-                }
-
-                // Mark rest as Extra
-                while (i < invigilators.length) {
-                    invigilators[i].room = 'Extra';
-                    i++;
-                }
+                seatPlan(numberOfRooms, invigilators.length).forEach((seat, i) => {
+                    invigilators[i].room = seat === 'Room' ? ROOM_LIST[r++] : seat;
+                });
 
                 // Renumber Sl No
                 invigilators.forEach((inv, idx) => inv.slNo = idx + 1);
