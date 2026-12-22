@@ -9,6 +9,9 @@ const formatDate = (dateStr) => {
     return new Date(dateStr).toLocaleDateString(undefined, options);
 };
 
+// Spare invigilators are stored as 'Extra' but the college prints them as 'Tatkal'
+const roomLabel = (room) => (String(room || '').trim() === 'Extra' ? 'Tatkal' : room);
+
 // Watermark HTML - using table for better Word compatibility
 const getWatermark = () => `
     <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -10; pointer-events: none; overflow: hidden; display: flex; align-items: center; justify-content: center;">
@@ -217,7 +220,7 @@ export const generateRoomReport = (sessionData, customFilename) => {
                                     <td style="border: 1px solid #000; padding: 5px;">${inv.initials || '-'}</td>
                                     <td style="border: 1px solid #000; padding: 5px;">${inv.contact || '-'}</td>
                                     <td style="border: 1px solid #000; padding: 5px;">${inv.dept}</td>
-                                    <td style="border: 1px solid #000; padding: 5px;">${inv.room}</td>
+                                    <td style="border: 1px solid #000; padding: 5px;">${roomLabel(inv.room)}</td>
                                 </tr>
                             `).join('')}
                         </table>
@@ -528,7 +531,7 @@ export const generateRoomPDF = (sessionData, customFilename) => {
                     inv.initials || '-',
                     inv.contact || '-',
                     inv.dept,
-                    inv.room
+                    roomLabel(inv.room)
                 ]);
 
                 autoTable(doc, {
