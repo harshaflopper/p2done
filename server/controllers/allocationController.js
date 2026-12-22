@@ -158,7 +158,12 @@ exports.saveAllocations = async (req, res) => {
                 if (existingDataMap[date] && existingDataMap[date][session]) {
                     const oldData = existingDataMap[date][session];
                     
-                    if (data.invigilators && oldData.invigilators) {
+                    // A new allotment that changed who is in the session gets fresh rooms: keeping the old
+                    // rooms of only the people who stayed would leave the others blank.
+                    const ids = list => (list || []).map(inv => String(inv._id)).sort().join();
+                    const samePeople = ids(data.invigilators) === ids(oldData.invigilators);
+
+                    if (data.invigilators && oldData.invigilators && (!replaceAll || samePeople)) {
                         const oldRoomMap = {};
                         oldData.invigilators.forEach(inv => {
                             if (inv._id && inv.room && inv.room !== 'Unassigned') {

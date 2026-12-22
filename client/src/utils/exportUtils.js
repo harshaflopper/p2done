@@ -12,6 +12,9 @@ const formatDate = (dateStr) => {
 // Spare invigilators are stored as 'Extra' but the college prints them as 'Tatkal'
 const roomLabel = (room) => (String(room || '').trim() === 'Extra' ? 'Tatkal' : room);
 
+// Department report: one column per date, as many as the busiest person in the department has
+const dateColumns = (list) => Math.max(1, ...list.map(f => Object.keys(f.duties).length));
+
 // Watermark HTML - using table for better Word compatibility
 const getWatermark = () => `
     <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -10; pointer-events: none; overflow: hidden; display: flex; align-items: center; justify-content: center;">
@@ -331,6 +334,8 @@ export const generateDepartmentReport = (sessionData, targetDept = null) => {
         const deputyList = fullFacultyList.filter(f => f.isDeputy).sort((a, b) => a.name.localeCompare(b.name));
         const invigilatorList = fullFacultyList.filter(f => !f.isDeputy).sort((a, b) => a.name.localeCompare(b.name));
 
+        const dateCols = dateColumns(fullFacultyList);
+
         const renderTable = (list, title) => {
             if (list.length === 0) return '';
             return `
@@ -342,7 +347,7 @@ export const generateDepartmentReport = (sessionData, targetDept = null) => {
                             <th style="border: 1px solid #000; padding: 4px;">Name of the Faculty</th>
                             <th style="border: 1px solid #000; padding: 4px;">Initials</th>
                             <th style="border: 1px solid #000; padding: 4px;">Designation</th>
-                            <th style="border: 1px solid #000; padding: 4px;">Allocated Dates</th>
+                            <th colspan="${dateCols}" style="border: 1px solid #000; padding: 4px;">Allocated Dates</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -368,14 +373,15 @@ export const generateDepartmentReport = (sessionData, targetDept = null) => {
                         }
                     });
                 });
-                const dutyContent = dutyStrings.length > 0 ? dutyStrings.join(' <b>,</b> ') : '-';
+                const dateCells = Array.from({ length: dateCols }, (_, i) =>
+                    `<td style="border: 1px solid #000; padding: 4px; text-align: center; white-space: nowrap;">${dutyStrings[i] || '&nbsp;'}</td>`).join('');
                 return `
                                 <tr>
                                     <td style="border: 1px solid #000; padding: 4px; text-align: center;">${idx + 1}</td>
                                     <td style="border: 1px solid #000; padding: 4px;">${fac.name}</td>
                                     <td style="border: 1px solid #000; padding: 4px;">${fac.initials}</td>
                                     <td style="border: 1px solid #000; padding: 4px;">${fac.designation}</td>
-                                    <td style="border: 1px solid #000; padding: 4px;">${dutyContent}</td>
+                                    ${dateCells}
                                 </tr>
                             `;
             }).join('')}
@@ -671,6 +677,9 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
 
             let startY = instrY + 10;
 
+            const dateCols = dateColumns(fullFacultyList);
+            const dateColWidth = (doc.internal.pageSize.getWidth() - 28 - 125) / dateCols;
+
             const renderTable = (list, title) => {
                 if (list.length === 0) return;
 
@@ -679,7 +688,7 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
                 doc.text(title, 14, startY);
                 startY += 5;
 
-                const headers = [['Sl. No.', 'Name of the Faculty', 'Initials', 'Designation', 'Allocated Dates']];
+                const headers = [['Sl. No.', 'Name of the Faculty', 'Initials', 'Designation', { content: 'Allocated Dates', colSpan: dateCols, styles: { halign: 'center' } }]];
                 const rows = list.map((fac, idx) => {
                     const dutyStrings = [];
                     dates.forEach(date => {
@@ -706,12 +715,13 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
                         fac.name,
                         fac.initials,
                         fac.designation,
-                        dutyStrings.join(' , ')
+                        ...Array.from({ length: dateCols }, (_, i) => dutyStrings[i] || '')
                     ];
                 });
 
                 autoTable(doc, {
                     startY: startY,
+                    margin: { left: 14, right: 14 },
                     head: headers,
                     body: rows,
                     theme: 'grid',
@@ -723,7 +733,7 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
                         1: { cellWidth: 50 },
                         2: { cellWidth: 20 },
                         3: { cellWidth: 40 },
-                        4: { cellWidth: 'auto' }
+                        ...Object.fromEntries(Array.from({ length: dateCols }, (_, i) => [4 + i, { cellWidth: dateColWidth, halign: 'center' }]))
                     }
                 });
 
