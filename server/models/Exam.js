@@ -13,6 +13,8 @@ const examSchema = new mongoose.Schema({
     // Wording in the department report heading: "Allotment of invigilation duty for ...".
     // Empty prints the usual "Semester Examinations".
     reportTitle: { type: String, trim: true, maxlength: 80, default: '' },
+    // Rooms given for this exam, in the order they are filled. Empty uses the built-in list.
+    roomList: [{ type: String, trim: true, maxlength: 20 }],
     // e.g. '2026-27'
     academicYear: {
         type: String,

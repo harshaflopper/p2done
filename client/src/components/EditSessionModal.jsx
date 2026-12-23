@@ -4,20 +4,8 @@ import SearchSelect from './SearchSelect';
 import ExamContext from '../context/ExamContext';
 import { applySwap, applyReplace, findClashes, freeFacultyFor, countDuties, personKey, deptRuleIssues, requestIssues } from '../utils/sessionEditChecks';
 import { deptRuleMap, requestMap } from '../utils/examUtils';
+import { roomPool, NON_ROOMS } from '../utils/roomAssignment';
 
-const AVAILABLE_ROOMS = [
-    'GJCB101', 'GJCB102', 'GJCB105', 'GJCB106', 'GJCB107', 'GJCB201', 'GJCB202', 'GJCB205', 'GJCB207', 'GJCB208',
-    'GJCB301', 'GJCB302', 'GJCB305', 'GJCB307', 'GJCB308', 'GJCB401', 'GJCB402', 'GJCB405', 'GJCB407', 'GJCB408',
-    'CSL001', 'CSL002', 'CSL003', 'CSL101', 'CSL102', 'CSL103', 'CSL104', 'CSL105',
-    'ISE301', 'ISE302', 'ISE303', 'ISE304', 'ISE305', 'ISE306',
-    'E&C201A', 'E&C201B', 'E&C301A', 'E&C301B', 'E&C402', 'E&C403', 'E&C404', 'E&C405', 'E&C406', 'E&C407',
-    'TEL101A', 'TEL101B',
-    'MEL102', 'MEL103', 'MEL301', 'MEL302', 'MEL303', 'MEL306', 'MEL307',
-    'CHL201', 'CHL202', 'CHL203', 'CHL204',
-    'Reliever', 'Extra', 'Unassigned'
-];
-
-const NON_ROOMS = ['Reliever', 'Extra', 'Unassigned'];
 const listKeyOf = (role) => (role === 'Deputy' ? 'deputies' : 'invigilators');
 const sessionLabel = (s) => (s === 'morning' ? 'AM' : 'PM');
 const formatDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -26,6 +14,7 @@ const sameSlot = (a, b) => !!a && !!b && personKey(a) === personKey(b) && (a.roo
 
 const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave }) => {
     const { selectedExam } = useContext(ExamContext); // its leave list limits Replace
+    const roomChoices = [...roomPool(selectedExam?.roomList), ...NON_ROOMS];
     const [localData, setLocalData] = useState(null);
     const [selectedPerson, setSelectedPerson] = useState(null); // { person, role, date, session, index }
     const [targetDate, setTargetDate] = useState('');
@@ -689,7 +678,7 @@ const EditSessionModal = ({ isOpen, onClose, date, session, sessionData, onSave 
                                                     <DutiesCell person={inv} />
                                                     <td className="px-4 py-3">
                                                         <SearchSelect
-                                                            options={[...AVAILABLE_ROOMS, ...(inv.room && !AVAILABLE_ROOMS.includes(inv.room) ? [inv.room] : [])].map(r => ({
+                                                            options={[...roomChoices, ...(inv.room && !roomChoices.includes(inv.room) ? [inv.room] : [])].map(r => ({
                                                                 value: r,
                                                                 label: r,
                                                                 detail: invigilatorRoomCounts[r] ? 'in use' : ''

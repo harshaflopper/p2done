@@ -123,6 +123,24 @@ exports.setReportTitle = async (req, res) => {
     } catch (err) { fail(res, err); }
 };
 
+// @desc    Replace the exam's room list, in the order rooms are filled ([] = built-in list)
+// @route   PUT /api/exams/:id/rooms   body: { roomList: ['GJCB101', ...] }
+// @access  Private/Admin
+exports.setRoomList = async (req, res) => {
+    try {
+        const exam = await Exam.findById(req.params.id).lean();
+        if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        const stats = await examStats([exam._id]);
+        if (!withStatus(exam, stats).editable) {
+            return res.status(403).json({ msg: `${exam.name} is completed and read-only. Unlock it on the Home page to change it.` });
+        }
+        const input = Array.isArray(req.body.roomList) ? req.body.roomList : [];
+        const roomList = [...new Set(input.map(r => String(r || '').trim().slice(0, 20)).filter(Boolean))].slice(0, 200);
+        await Exam.updateOne({ _id: exam._id }, { $set: { roomList } });
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+
 // @desc    Unlock or lock again a completed exam
 // @route   POST /api/exams/:id/unlock, POST /api/exams/:id/lock
 // @access  Private/Admin

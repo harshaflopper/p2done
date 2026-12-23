@@ -2,14 +2,16 @@ import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import { parseSessionData } from '../utils/documentParser';
 import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF, DEFAULT_REPORT_TITLE } from '../utils/exportUtils';
-import { performAllocation, needsRooms } from '../utils/roomAssignment';
+import { performAllocation, needsRooms, refillRooms, changeRooms, roomPool } from '../utils/roomAssignment';
 import EditSessionModal from '../components/EditSessionModal';
+import RoomListModal from '../components/RoomListModal';
+import DayRoomsModal from '../components/DayRoomsModal';
 import SMSNotificationModal from '../components/SMSNotificationModal';
 import ExamPageHeader from '../components/ExamPageHeader';
 import ExamContext from '../context/ExamContext';
 
 const RoomAllotmentPage = () => {
-    const { selectedExam, isReadOnly, setReportTitle } = useContext(ExamContext);
+    const { selectedExam, isReadOnly, setReportTitle, setRoomList } = useContext(ExamContext);
     // Allotments are loaded from and saved to the selected exam
     const examParams = selectedExam ? { params: { examId: selectedExam._id } } : {};
     const [sessionData, setSessionData] = useState({});
@@ -17,6 +19,43 @@ const RoomAllotmentPage = () => {
     const [isManualMode, setIsManualMode] = useState(false); // Track if user is manually editing
     const [editingSession, setEditingSession] = useState(null); // { date, session }
     const [isSMSModalOpen, setIsSMSModalOpen] = useState(false);
+    const [roomListOpen, setRoomListOpen] = useState(false);
+    const [roomsDate, setRoomsDate] = useState(null); // the date whose rooms are being changed
+
+    // Change only the room names of saved sessions. `change(date, session, info)` returns the session with its
+    // new rooms, null when they do not fit, or undefined to leave it. It works on the latest saved list, so
+    // edits made in another tab are kept.
+    const saveRooms = async (change) => {
+        const { data: latest } = await axios.get('/api/allocations', examParams);
+        const changed = {};
+        for (const date of Object.keys(latest)) {
+            for (const session of Object.keys(latest[date])) {
+                const next = change(date, session, latest[date][session]);
+                if (next === undefined) continue;
+                if (next === null) throw new Error(`The rooms do not match the ${date} ${session} list any more. Close this window, refresh the page and try again.`);
+                (changed[date] = changed[date] || {})[session] = next;
+            }
+        }
+        if (Object.keys(changed).length > 0) {
+            await axios.post('/api/allocations', { ...changed, password: 'AUTO_SAVE_BYPASS' }, examParams);
+        }
+        Object.keys(changed).forEach(date => { latest[date] = { ...latest[date], ...changed[date] }; });
+        setSessionData(latest);
+    };
+
+    const handleSaveRoomList = async (list, useOnDates) => {
+        await setRoomList(selectedExam._id, list);
+        if (!useOnDates) return;
+        const pool = roomPool(list);
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        // Days already over keep the rooms that were really used
+        await saveRooms((date, session, info) => (date < today ? undefined : refillRooms(info, pool)));
+    };
+
+    const handleSaveDayRooms = (date, roomsBySession) =>
+        saveRooms((d, session, info) => (d === date && roomsBySession[session] ? changeRooms(info, roomsBySession[session]) : undefined));
+
     // Exam wording in the department report heading; saved with the exam
     const savedTitle = selectedExam?.reportTitle || '';
     const [examTitle, setExamTitle] = useState(savedTitle || DEFAULT_REPORT_TITLE);
@@ -99,7 +138,7 @@ const RoomAllotmentPage = () => {
             // Archived exams are only viewed, never auto-allocated or saved
             if (missingRooms && !isReadOnly) {
                 console.log('Sessions without rooms found. Auto-Allocating...');
-                const allocatedData = performAllocation(validData, true);
+                const allocatedData = performAllocation(validData, true, selectedExam?.roomList);
                 setSessionData(allocatedData);
                 setIsManualMode(true); // Keep enabled initially in case auto-save fails
 
@@ -153,7 +192,7 @@ const RoomAllotmentPage = () => {
         // Automation check removed, reusing helper
         try {
             console.log('Starting randomization...');
-            const newSessionData = performAllocation(sessionData);
+            const newSessionData = performAllocation(sessionData, false, selectedExam?.roomList);
             console.log('Randomization complete.');
             setSessionData(newSessionData);
             // Manual allocation keeps manual mode active (or sets it true)
@@ -306,24 +345,38 @@ const RoomAllotmentPage = () => {
                             <h4 className="font-black text-retro-dark flex items-center gap-3 uppercase tracking-tight">
                                 Downloads
                             </h4>
-                            <span className="text-[10px] font-black text-retro-dark uppercase tracking-widest bg-retro-white px-3 py-1.5 rounded-lg border-2 border-retro-dark shadow-sm">
-                                {Object.keys(sessionData).length} Dates Loaded
-                            </span>
+                            <div className="flex items-center gap-2">
+                                {!isReadOnly && (
+                                    <button onClick={() => setRoomListOpen(true)} disabled={isManualMode} title={isManualMode ? 'Save the allocation first' : 'Rooms given for this exam, in order'}
+                                        className="px-3 py-1.5 rounded-lg border-2 border-retro-dark text-[10px] font-black uppercase tracking-wider bg-retro-dark text-white disabled:opacity-50">
+                                        <i className="bi bi-door-open-fill mr-1"></i> Room List
+                                    </button>
+                                )}
+                                <span className="text-[10px] font-black text-retro-dark uppercase tracking-widest bg-retro-white px-3 py-1.5 rounded-lg border-2 border-retro-dark shadow-sm">
+                                    {Object.keys(sessionData).length} Dates Loaded
+                                </span>
+                            </div>
                         </div>
                         <div className="p-6">
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 {Object.keys(sessionData).map(date => (
                                     <div key={date} className="p-5 rounded-xl border-2 border-retro-dark bg-retro-white hover:bg-retro-cream/20 hover:shadow-paper hover:translate-y-[-2px] transition-all group">
                                         <div className="flex items-center gap-3 mb-3">
-                                            <div className="w-10 h-10 rounded-lg bg-retro-dark text-retro-cream flex items-center justify-center font-black text-lg border-2 border-retro-dark group-hover:rotate-6 transition-transform">
+                                            <div className="w-10 h-10 shrink-0 rounded-lg bg-retro-dark text-retro-cream flex items-center justify-center font-black text-lg border-2 border-retro-dark group-hover:rotate-6 transition-transform">
                                                 {new Date(date).getDate()}
                                             </div>
                                             <div>
-                                                <h6 className="font-black text-retro-dark uppercase tracking-tight text-sm">{date}</h6>
+                                                <h6 className="font-black text-retro-dark uppercase tracking-tight text-sm whitespace-nowrap">{date}</h6>
                                                 <div className="text-[10px] font-bold text-retro-secondary uppercase tracking-wider">
                                                     {Object.keys(sessionData[date]).length} Sessions
                                                 </div>
                                             </div>
+                                            {!isReadOnly && (
+                                                <button onClick={() => setRoomsDate(date)} disabled={isManualMode} title={isManualMode ? 'Save the allocation first' : 'Change the rooms of this date'}
+                                                    className="ml-auto shrink-0 whitespace-nowrap px-2 py-1.5 rounded-lg border-2 border-retro-dark text-[10px] font-black uppercase tracking-wider bg-white hover:bg-retro-cream/40 disabled:opacity-50">
+                                                    <i className="bi bi-door-open-fill mr-1"></i> Rooms
+                                                </button>
+                                            )}
                                         </div>
 
                                         <div className="mt-4 flex gap-2 flex-wrap">
@@ -423,6 +476,14 @@ const RoomAllotmentPage = () => {
                     </div>
                 )}
             </div>
+
+            {roomListOpen && (
+                <RoomListModal savedList={selectedExam?.roomList || []} sessionData={sessionData} onSave={handleSaveRoomList} onClose={() => setRoomListOpen(false)} />
+            )}
+
+            {roomsDate && sessionData[roomsDate] && (
+                <DayRoomsModal date={roomsDate} day={sessionData[roomsDate]} mainList={selectedExam?.roomList || []} onSave={handleSaveDayRooms} onClose={() => setRoomsDate(null)} />
+            )}
 
             {editingSession && (
                 <EditSessionModal
