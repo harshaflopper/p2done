@@ -416,10 +416,11 @@ export const generateDepartmentReport = (sessionData, targetDept = null, examTit
                         <div style="font-weight: bold; margin-bottom: 5px;">General Instructions :</div>
                         <ol style="margin: 0; padding-left: 20px;">
                             <li style="margin-bottom: 3px;">Deputy chief Supdts are requested to report to duty one hour before the schedule time of the commencement of examinations.</li>
-                            <li style="margin-bottom: 3px;">Room Supdts/Relieving Supdts are requested to report to duty HALF an hour before the scheduled time of the start of the examinations.</li>
+                            <li style="margin-bottom: 3px;">Room Invigilators/Relievers are requested to report to duty HALF an hour before the scheduled time of the start of the examinations.</li>
                             <li style="margin-bottom: 3px;">Request letter for mutual exchange of duty should be sent through Heads of the concerned Depts to the principal.</li>
                             <li style="margin-bottom: 3px;">Mutual exchange is permitted in the same cadre and block transfer of invigilation work is not permitted.</li>
                             <li style="margin-bottom: 3px;">Deputy Supdts/Relieving Supdts are requested to refer to the circular issued by VTU on the DUTIES and RESPONSIBILITIES and follow the same.</li>
+                            <li style="margin-bottom: 3px;">Room Invigilators must verify the entries made by the students on the facing sheet before affixing their signature on the answer booklet.</li>
                         </ol>
                         <div style="margin-top: 8px; font-style: italic;">Kind cooperation & involvement of every one is solicited for the Smooth conduct of examinations.</div>
                     </div>
@@ -677,10 +678,11 @@ export const generateDepartmentPDF = (sessionData, targetDept = null, examTitle 
 
             const instructions = [
                 '1. Deputy chief Supdts are requested to report to duty one hour before the schedule time of the commencement of examinations.',
-                '2. Room Supdts/Relieving Supdts are requested to report to duty HALF an hour before the scheduled time of the start of the examinations.',
+                '2. Room Invigilators/Relievers are requested to report to duty HALF an hour before the scheduled time of the start of the examinations.',
                 '3. Request letter for mutual exchange of duty should be sent through Heads of the concerned Depts to the principal.',
                 '4. Mutual exchange is permitted in the same cadre and block transfer of invigilation work is not permitted.',
-                '5. Deputy Supdts/Relieving Supdts are requested to refer to the circular issued by VTU on the DUTIES and RESPONSIBILITIES and follow the same.'
+                '5. Deputy Supdts/Relieving Supdts are requested to refer to the circular issued by VTU on the DUTIES and RESPONSIBILITIES and follow the same.',
+                '6. Room Invigilators must verify the entries made by the students on the facing sheet before affixing their signature on the answer booklet.'
             ];
 
             let instrY = 45;
