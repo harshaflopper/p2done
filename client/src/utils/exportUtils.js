@@ -697,6 +697,11 @@ export const generateDepartmentPDF = (sessionData, targetDept = null, examTitle 
 
             const dateCols = dateColumns(fullFacultyList);
             const dateColWidth = (doc.internal.pageSize.getWidth() - 28 - 125) / dateCols;
+            // Keep "26-12-2026 (AM)" on one line: thin side padding, and smaller text when there are many dates
+            const datePadding = 1;
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            const dateFontSize = Math.min(9, 9 * (dateColWidth - 2 * datePadding - 0.5) / doc.getTextWidth('00-00-0000 (AM)'));
 
             const renderTable = (list, title) => {
                 if (list.length === 0) return;
@@ -751,7 +756,7 @@ export const generateDepartmentPDF = (sessionData, targetDept = null, examTitle 
                         1: { cellWidth: 50 },
                         2: { cellWidth: 20 },
                         3: { cellWidth: 40 },
-                        ...Object.fromEntries(Array.from({ length: dateCols }, (_, i) => [4 + i, { cellWidth: dateColWidth, halign: 'center' }]))
+                        ...Object.fromEntries(Array.from({ length: dateCols }, (_, i) => [4 + i, { cellWidth: dateColWidth, halign: 'center', fontSize: dateFontSize, cellPadding: { vertical: 2.5, horizontal: datePadding } }]))
                     }
                 });
 
