@@ -116,7 +116,12 @@ export const roomsFromIntake = (intake) => {
     return n > 0 ? Math.ceil(n / STUDENTS_PER_ROOM) : 0;
 };
 // Default relievers and deputies (DCS) for a number of rooms; both can be changed per session
-export const defaultRelievers = (rooms) => (rooms > 0 ? Math.ceil((rooms / 5) + (rooms * 0.1)) : 0);
+// Relievers and Tatkal (spares) together. Sessions of 2 or 3 rooms get two people, one of each.
+export const defaultRelievers = (rooms) => {
+    if (!(rooms > 0)) return 0;
+    const people = Math.ceil((rooms / 5) + (rooms * 0.1));
+    return rooms > 1 ? Math.max(2, people) : people;
+};
 export const defaultDeputies = (rooms) => (rooms > 0 ? Math.ceil(rooms / 7) : 0);
 // Deputies of a session: the number set by hand, else one per seven rooms
 export const deputiesFor = (info) => {

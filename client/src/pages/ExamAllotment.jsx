@@ -119,12 +119,12 @@ const ExamAllotmentPage = () => {
                         morning: {
                             rooms: amRooms,
                             roomsPerProf: 7,
-                            relievers: Math.ceil((amRooms / 5) + (amRooms * 0.1)),
+                            relievers: defaultRelievers(amRooms),
                         },
                         afternoon: {
                             rooms: pmRooms,
                             roomsPerProf: 7,
-                            relievers: Math.ceil((pmRooms / 5) + (pmRooms * 0.1)),
+                            relievers: defaultRelievers(pmRooms),
                         }
                     };
                 });
@@ -630,7 +630,7 @@ const ExamAllotmentPage = () => {
                                     <th className="px-1 py-2.5" title="Number of students writing; rooms = students / 24, rounded up">Intake</th>
                                     <th className="px-1 py-2.5">Rooms</th>
                                     <th className="px-1 py-2.5" title="Deputy Chief Superintendents: one per 7 rooms unless changed">DCS</th>
-                                    <th className="px-1 py-2.5" title="Relievers: rooms / 5 + 10% of rooms, rounded up, unless changed">Relievers</th>
+                                    <th className="px-1 py-2.5" title="Relievers and Tatkal: rooms / 5 + 10% of rooms, rounded up (at least 2 from 2 rooms), unless changed">Relievers</th>
                                     <th className="px-1 py-2.5" title="Semesters writing in this session; needed only for faculty with semester requests">Semesters</th>
                                     <th className="px-3 py-2.5 text-right" title="Invigilators: rooms + relievers">Inv.</th>
                                 </tr>

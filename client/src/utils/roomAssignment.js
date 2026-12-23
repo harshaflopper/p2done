@@ -9,9 +9,9 @@ export const ROOM_LIST = [
     'CHL201', 'CHL202', 'CHL203', 'CHL204'
 ];
 
-// One reliever for every 5 rooms, rounded up. Sessions of up to 3 rooms have only a spare person.
+// One reliever for every 5 rooms, rounded up. A single room needs none, so its second person is a spare.
 export const ROOMS_PER_RELIEVER = 5;
-const relieversFor = (rooms) => (rooms > 3 ? Math.ceil(rooms / ROOMS_PER_RELIEVER) : 0);
+const relieversFor = (rooms) => (rooms > 1 ? Math.ceil(rooms / ROOMS_PER_RELIEVER) : 0);
 
 // Places in list order for a session: 'Room', 'Reliever' or 'Extra', one per person.
 // Rooms are shared evenly between the relievers (8 rooms: 4 + reliever, 4 + reliever) and whoever is
