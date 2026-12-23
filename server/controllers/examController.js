@@ -111,6 +111,18 @@ exports.renameExam = async (req, res) => {
     } catch (err) { fail(res, err); }
 };
 
+// @desc    Set the exam wording printed in the department report heading ('' = the usual wording)
+// @route   PUT /api/exams/:id/report-title   body: { reportTitle }
+// @access  Private/Admin
+exports.setReportTitle = async (req, res) => {
+    try {
+        const reportTitle = String(req.body.reportTitle || '').trim().slice(0, 80);
+        const exam = await Exam.findByIdAndUpdate(req.params.id, { $set: { reportTitle } }, { new: true }).lean();
+        if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        res.json({ exams: await listExams(exam.academicYear) });
+    } catch (err) { fail(res, err); }
+};
+
 // @desc    Unlock or lock again a completed exam
 // @route   POST /api/exams/:id/unlock, POST /api/exams/:id/lock
 // @access  Private/Admin

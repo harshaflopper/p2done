@@ -97,6 +97,7 @@ export const ExamProvider = ({ children }) => {
     };
 
     const renameExam = async (id, name) => { await axios.patch(`/api/exams/${id}`, { name }); await load(); };
+    const setReportTitle = async (id, reportTitle) => { await axios.put(`/api/exams/${id}/report-title`, { reportTitle }); await load(); };
     const unlockExam = async (id) => { await axios.post(`/api/exams/${id}/unlock`); await load(); };
     const lockExam = async (id) => { await axios.post(`/api/exams/${id}/lock`); await load(); };
     // Deleting an exam needs the admin password
@@ -117,7 +118,7 @@ export const ExamProvider = ({ children }) => {
         <ExamContext.Provider value={{
             loaded, years, exams, yearExams, selectedYear, selectedExam, isReadOnly,
             selectYear, selectExam, closeExam, refresh: load,
-            createYear, createExam, renameExam, unlockExam, lockExam, deleteExam, setLeaves, setDeptRules, setFacultyRequests
+            createYear, createExam, renameExam, setReportTitle, unlockExam, lockExam, deleteExam, setLeaves, setDeptRules, setFacultyRequests
         }}>
             {children}
         </ExamContext.Provider>

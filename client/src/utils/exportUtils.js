@@ -15,6 +15,15 @@ const roomLabel = (room) => (String(room || '').trim() === 'Extra' ? 'Tatkal' : 
 // Department report: one column per date, as many as the busiest person in the department has
 const dateColumns = (list) => Math.max(1, ...list.map(f => Object.keys(f.duties).length));
 
+// Department report heading: "ALLOTMENT OF INVIGILATION DUTY FOR <examTitle>". The exam's own wording
+// is typed on the Reports page; without one the usual wording is printed.
+export const DEFAULT_REPORT_TITLE = 'SEMESTER EXAMINATIONS';
+const reportHeading = (examTitle) => `ALLOTMENT OF INVIGILATION DUTY FOR ${(String(examTitle || '').trim() || DEFAULT_REPORT_TITLE).toUpperCase()}`;
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Signed on paper at the end of each department's list
+const SIGNATURES = ['Coordinator Signature', 'Principal Signature'];
+
 // Watermark HTML - using table for better Word compatibility
 const getWatermark = () => `
     <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -10; pointer-events: none; overflow: hidden; display: flex; align-items: center; justify-content: center;">
@@ -251,7 +260,7 @@ export const generateRoomReport = (sessionData, customFilename) => {
     saveAs(blob, filename);
 };
 
-export const generateDepartmentReport = (sessionData, targetDept = null) => {
+export const generateDepartmentReport = (sessionData, targetDept = null, examTitle = '') => {
     // 1. Extract all unique dates and sessions
     const dates = Object.keys(sessionData).sort();
     if (dates.length === 0) return;
@@ -399,7 +408,7 @@ export const generateDepartmentReport = (sessionData, targetDept = null) => {
                 <div style="position: relative; z-index: 10;">
                     <div style="text-align: center; margin-bottom: 20px;">
                         <div style="font-weight: bold; font-size: 16px;">SIDDAGANGA INSTITUTE OF TECHNOLOGY, TUMAKURU - 572103</div>
-                        <div style="font-weight: bold; font-size: 14px; margin-top: 5px;">ALLOTMENT OF INVIGILATION DUTY FOR SEMESTER EXAMINATIONS</div>
+                        <div style="font-weight: bold; font-size: 14px; margin-top: 5px;">${escapeHtml(reportHeading(examTitle))}</div>
                         <div style="font-weight: bold; font-size: 14px; margin-top: 5px; text-decoration: underline;">${dept.toUpperCase()} - EXAM ALLOTMENT</div>
                     </div>
 
@@ -417,6 +426,12 @@ export const generateDepartmentReport = (sessionData, targetDept = null) => {
                     
                     ${renderTable(deputyList, 'DEPUTY CHIEF SUPERINTENDENTS')}
                     ${renderTable(invigilatorList, 'FACULTY / INVIGILATORS')}
+                    <table style="width: 100%; border-collapse: collapse; margin-top: 45px; page-break-inside: avoid;">
+                        <tr>
+                            <td style="width: 50%; border: none; text-align: left; font-size: 12px; font-weight: bold;">____________________________<br/>${SIGNATURES[0]}</td>
+                            <td style="width: 50%; border: none; text-align: right; font-size: 12px; font-weight: bold;">____________________________<br/>${SIGNATURES[1]}</td>
+                        </tr>
+                    </table>
                 </div>
             </div>
         `;
@@ -564,7 +579,7 @@ export const generateRoomPDF = (sessionData, customFilename) => {
     }
 };
 
-export const generateDepartmentPDF = (sessionData, targetDept = null) => {
+export const generateDepartmentPDF = (sessionData, targetDept = null, examTitle = '') => {
     try {
         const dates = Object.keys(sessionData).sort();
         if (dates.length === 0) return;
@@ -647,7 +662,10 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
             doc.text('SIDDAGANGA INSTITUTE OF TECHNOLOGY, TUMAKURU - 572103', 148.5, 15, { align: 'center' });
 
             doc.setFontSize(12);
-            doc.text('ALLOTMENT OF INVIGILATION DUTY FOR SEMESTER EXAMINATIONS', 148.5, 23, { align: 'center' });
+            const heading = reportHeading(examTitle);
+            // A long title is printed smaller so it stays on one line, clear of the logo
+            if (doc.getTextWidth(heading) > 220) doc.setFontSize(12 * 220 / doc.getTextWidth(heading));
+            doc.text(heading, 148.5, 23, { align: 'center' });
 
             doc.setFontSize(12);
             doc.text(`${dept.toUpperCase()} - EXAM ALLOTMENT`, 148.5, 30, { align: 'center' });
@@ -721,7 +739,7 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
 
                 autoTable(doc, {
                     startY: startY,
-                    margin: { left: 14, right: 14 },
+                    margin: { left: 14, right: 14, bottom: 30 }, // room for the signatures under the last row
                     head: headers,
                     body: rows,
                     theme: 'grid',
@@ -742,6 +760,18 @@ export const generateDepartmentPDF = (sessionData, targetDept = null) => {
 
             renderTable(deputyList, 'DEPUTY CHIEF SUPERINTENDENTS');
             renderTable(invigilatorList, 'FACULTY / INVIGILATORS');
+
+            // Signature lines: coordinator on the left, principal on the right
+            const signY = doc.lastAutoTable.finalY + 18;
+            const pageWidth = doc.internal.pageSize.getWidth();
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.setDrawColor(0, 0, 0);
+            doc.setLineWidth(0.3);
+            [14, pageWidth - 14 - 60].forEach((x, i) => {
+                doc.line(x, signY, x + 60, signY);
+                doc.text(SIGNATURES[i], x + 30, signY + 5, { align: 'center' });
+            });
         });
 
         // Add watermark to all pages

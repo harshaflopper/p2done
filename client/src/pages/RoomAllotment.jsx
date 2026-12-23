@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import { parseSessionData } from '../utils/documentParser';
-import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF } from '../utils/exportUtils';
+import { generateRoomReport, generateDepartmentReport, generateRoomPDF, generateDepartmentPDF, DEFAULT_REPORT_TITLE } from '../utils/exportUtils';
 import { performAllocation, needsRooms } from '../utils/roomAssignment';
 import EditSessionModal from '../components/EditSessionModal';
 import SMSNotificationModal from '../components/SMSNotificationModal';
@@ -9,7 +9,7 @@ import ExamPageHeader from '../components/ExamPageHeader';
 import ExamContext from '../context/ExamContext';
 
 const RoomAllotmentPage = () => {
-    const { selectedExam, isReadOnly } = useContext(ExamContext);
+    const { selectedExam, isReadOnly, setReportTitle } = useContext(ExamContext);
     // Allotments are loaded from and saved to the selected exam
     const examParams = selectedExam ? { params: { examId: selectedExam._id } } : {};
     const [sessionData, setSessionData] = useState({});
@@ -17,6 +17,25 @@ const RoomAllotmentPage = () => {
     const [isManualMode, setIsManualMode] = useState(false); // Track if user is manually editing
     const [editingSession, setEditingSession] = useState(null); // { date, session }
     const [isSMSModalOpen, setIsSMSModalOpen] = useState(false);
+    // Exam wording in the department report heading; saved with the exam
+    const savedTitle = selectedExam?.reportTitle || '';
+    const [examTitle, setExamTitle] = useState(savedTitle || DEFAULT_REPORT_TITLE);
+    const [titleBusy, setTitleBusy] = useState(false);
+    const titleChanged = examTitle.trim() !== (savedTitle || DEFAULT_REPORT_TITLE);
+
+    const handleSaveTitle = async (e) => {
+        e.preventDefault();
+        const typed = examTitle.trim();
+        setTitleBusy(true);
+        try {
+            await setReportTitle(selectedExam._id, typed === DEFAULT_REPORT_TITLE ? '' : typed);
+            setExamTitle(typed || DEFAULT_REPORT_TITLE);
+        } catch (err) {
+            alert(`Could not save the title: ${err.response?.data?.msg || err.message}`);
+        } finally {
+            setTitleBusy(false);
+        }
+    };
 
     const handleSaveEditedData = async (updatedData) => {
         try {
@@ -117,7 +136,7 @@ const RoomAllotmentPage = () => {
             const data = e.detail;
             if (Object.keys(sessionData).length > 0) {
                 if (data.downloadType === 'department') {
-                    generateDepartmentPDF(sessionData, data.department);
+                    generateDepartmentPDF(sessionData, data.department, examTitle);
                 } else {
                     generateRoomPDF(sessionData);
                 }
@@ -128,7 +147,7 @@ const RoomAllotmentPage = () => {
 
         window.addEventListener('ai-download-pdf', handleAIDownload);
         return () => window.removeEventListener('ai-download-pdf', handleAIDownload);
-    }, [sessionData]);
+    }, [sessionData, examTitle]);
 
     const handleRandomize = async () => {
         // Automation check removed, reusing helper
@@ -253,14 +272,14 @@ const RoomAllotmentPage = () => {
                         </button>
                         <button
                             className="bg-teal-600 hover:bg-teal-500 text-white px-6 py-3 rounded-lg font-black shadow-paper active:translate-y-[0px] hover:translate-y-[-2px] transition-all flex items-center gap-2 border-2 border-retro-dark uppercase tracking-wider text-xs disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none disabled:translate-y-0"
-                            onClick={() => generateDepartmentReport(sessionData)}
+                            onClick={() => generateDepartmentReport(sessionData, null, examTitle)}
                             disabled={Object.keys(sessionData).length === 0}
                         >
                             Dept Report
                         </button>
                         <button
                             className="bg-rose-600 hover:bg-rose-500 text-white px-6 py-3 rounded-lg font-black shadow-paper active:translate-y-[0px] hover:translate-y-[-2px] transition-all flex items-center gap-2 border-2 border-retro-dark uppercase tracking-wider text-xs disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none disabled:translate-y-0"
-                            onClick={() => generateDepartmentPDF(sessionData)}
+                            onClick={() => generateDepartmentPDF(sessionData, null, examTitle)}
                             disabled={Object.keys(sessionData).length === 0}
                         >
                             Dept PDF
@@ -357,6 +376,18 @@ const RoomAllotmentPage = () => {
                             </h4>
                         </div>
                         <div className="p-6">
+                            <form onSubmit={handleSaveTitle} className="mb-6">
+                                <label htmlFor="report-title" className="block text-[10px] font-black uppercase tracking-widest text-retro-secondary mb-1.5">Heading in the department report</label>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-retro-dark">ALLOTMENT OF INVIGILATION DUTY FOR</span>
+                                    <input id="report-title" value={examTitle} onChange={(e) => setExamTitle(e.target.value)} maxLength={80} placeholder={DEFAULT_REPORT_TITLE}
+                                        className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border-2 border-retro-dark bg-white font-bold text-xs uppercase" />
+                                    <button type="submit" disabled={titleBusy || !titleChanged}
+                                        className="px-4 py-2 rounded-lg border-2 border-retro-dark bg-retro-dark text-white text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                                        {titleBusy ? 'Saving...' : titleChanged ? 'Save' : 'Saved'}
+                                    </button>
+                                </div>
+                            </form>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                                 {(() => {
                                     // Extract unique departments
@@ -372,13 +403,13 @@ const RoomAllotmentPage = () => {
                                             <h5 className="font-bold text-retro-dark mb-3 text-center uppercase text-sm truncate" title={dept}>{dept || 'Unknown'}</h5>
                                             <div className="flex gap-2 justify-center">
                                                 <button
-                                                    onClick={() => generateDepartmentReport(sessionData, dept)}
+                                                    onClick={() => generateDepartmentReport(sessionData, dept, examTitle)}
                                                     className="px-3 py-1.5 bg-retro-blue text-white rounded text-xs font-bold hover:bg-retro-blue/90 border-2 border-retro-dark shadow-sm uppercase transition-transform active:scale-95"
                                                 >
                                                     Word
                                                 </button>
                                                 <button
-                                                    onClick={() => generateDepartmentPDF(sessionData, dept)}
+                                                    onClick={() => generateDepartmentPDF(sessionData, dept, examTitle)}
                                                     className="px-3 py-1.5 bg-retro-red text-white rounded text-xs font-bold hover:bg-retro-red/90 border-2 border-retro-dark shadow-sm uppercase transition-transform active:scale-95"
                                                 >
                                                     PDF

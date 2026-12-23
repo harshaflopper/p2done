@@ -10,6 +10,9 @@ const examSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    // Wording in the department report heading: "Allotment of invigilation duty for ...".
+    // Empty prints the usual "Semester Examinations".
+    reportTitle: { type: String, trim: true, maxlength: 80, default: '' },
     // e.g. '2026-27'
     academicYear: {
         type: String,
